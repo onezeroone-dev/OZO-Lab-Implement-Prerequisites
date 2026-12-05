@@ -8,13 +8,23 @@ The script is understood, reviewed, documented to the house standard and covered
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 
-- [~] **M1: Understand the project**: behaviour, download sources, dependencies (OZO, OZOLogger, ADK), place in the lab sequence, re-run expectations. Started 2026-12-04 (first read done). Plan: [plans/ozo-ad-lab-implement-customization-prerequisites-onboarding-plan-1.md](plans/ozo-ad-lab-implement-customization-prerequisites-onboarding-plan-1.md), section (a)
-- [ ] **M2: Initial code review**: Pshelly's review grouped must fix / should fix / consider, with PSScriptAnalyzer results. Plan section (b)
-- [ ] **M3: Comments and documentation pass with Commela**: house comment style, help and README accuracy. Plan section (c)
-- [ ] **M4: Automated test suite**: none exists (critical). Pester unit suite with mocks, plus a separate opt-in live set. Plan section (d)
+- [x] **M1: Understand the project**: behaviour, download sources, dependencies (OZO, OZOLogger, ADK), place in the lab sequence, re-run expectations. Started 2026-12-04 (first read done). Plan: [plans/ozo-ad-lab-implement-customization-prerequisites-onboarding-plan-1.md](plans/ozo-ad-lab-implement-customization-prerequisites-onboarding-plan-1.md), section (a). Done 2026-12-05 through the phase 1 reviews.
+- [x] **M2: Initial code review**: Pshelly's review grouped must fix / should fix / consider, with PSScriptAnalyzer results. Plan section (b). Done 2026-12-05 (Pshelly, phase 1 review; PSScriptAnalyzer 1.25.0: 0 findings, weak evidence because the logic is in classes).
+- [~] **M3: Comments and documentation pass with Commela**: house comment style, help and README accuracy. Plan section (c). Commela's review done 2026-12-05; fixes wait for the merged script.
+- [-] **M4: Automated test suite**: none exists (critical). Pester unit suite with mocks, plus a separate opt-in live set. Plan section (d). Folded into M6 on 2026-12-05: the suite is written for the merged script.
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
 | `plans/ozo-ad-lab-implement-customization-prerequisites-onboarding-plan-1.md` | Draft | Onboarding plan written by Pshelly 2026-12-04; awaiting the human's review |
+
+## Merge into OZO Lab Implement Prerequisites (from 2026-12-05)
+
+Goal: one Gallery script with `-Customization` and `-Installation` modes, replacing both earlier scripts (D2-D5). M4 (tests) is now part of M6. Release order: `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`.
+
+- [x] **M5: Seed and phase 1 reviews.** Seeded 2026-12-05; findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
+- [ ] **M6: Merged script and Pester suite** (Pshelly), after the human's decisions in STATUS.md.
+- [ ] **M7: Docs and licensing** (Commela, Lawra).
+- [ ] **M8: Contesta audit**, then a real run on a host.
+- [ ] **M9: Release 1.0.0**, per the OZO Lab release order.

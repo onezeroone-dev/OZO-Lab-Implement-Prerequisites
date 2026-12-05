@@ -1,6 +1,6 @@
-# Agent documentation: OZO AD Lab Implement Customization Prerequisites
+# Agent documentation: OZO Lab Implement Prerequisites
 
-A single interactive PowerShell script, `ozo-ad-lab-implement-customization-prerequisites.ps1`, published to the PowerShell Gallery. It prepares a Windows host to customise the lab installer ISOs: enables Hyper-V, adds the user to Hyper-V Administrators, creates the `OZO AD Lab NAT` switch, downloads and silently installs the Windows ADK Deployment Tools, downloads and extracts the latest OZO-AD-Lab release to `C:\ozo-ad-lab`, and downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs. It automates Part II ("Customization Prerequisites") of the One Zero One AD Lab write-up.
+A single interactive PowerShell script to be published to the PowerShell Gallery as `ozo-lab-implement-prerequisites`. It prepares a Windows Hyper-V host for the OZO Lab. `-Installation` enables Hyper-V, adds the user to Hyper-V Administrators, creates (or finds) the lab switch and NAT, and checks the custom ISOs are present. `-Customization` does the shared steps, then installs the Windows ADK Deployment Tools, downloads and extracts the lab release to `C:\ozo-lab`, and downloads the Windows evaluation ISOs. It replaces `OZO-AD-Lab-Implement-Customization-Prerequisites` and `OZO-AD-Lab-Implement-Installation-Prerequisites` (decided 2026-12-05, D2-D5). Its history was seeded from the customization repo on 2026-12-05, so the script is still `ozo-ad-lab-implement-customization-prerequisites.ps1` until phase 2 renames it.
 
 These files carry project state between sessions. They're written for an
 agent, but they're readable by the operator. They're maintained by the
@@ -25,6 +25,7 @@ Approved plans are kept in [plans/](plans/), named
 - [../ozo-ad-lab-implement-customization-prerequisites.ps1](../ozo-ad-lab-implement-customization-prerequisites.ps1): the script, with comment-based help and `PSScriptInfo`.
 - Sibling repos in the same family (all in `~/Git/Orchestrator/`): OZO-AD-Lab (the release this script downloads), OZO-AD-Lab-Customize-ISOs (the next step), OZO-AD-Lab-Implement-Installation-Prerequisites, OZO-AD-Lab-Create-VMs, OZO-AD-Lab-Install-VMs.
 - Lab notes shared across projects: `~/Git/Orchestrator/claude/labs/ozo-ad-lab.md`.
+- OZO Lab global project, decisions and release order: `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; phase 1 review findings: `REWORK-PHASE1-REVIEW.md` in the same folder.
 
 ## Contributors
 
@@ -33,4 +34,8 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan
+- Pshelly: PowerShell expert; onboarding plan; code review and merge design (2026-12-05)
+- Linny: Hyper-V host networking and address-plan review (2026-12-05)
+- Dinny: operator-experience review of the prerequisites flow (2026-12-05)
+- Commela: documentation and comment review (2026-12-05)
+- Lawra: licensing, Microsoft media and ADK terms review (2026-12-05)

@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (repo created; phase 1 reviews)
+
+- Agents: consultant, Pshelly, Linny, Dinny, Commela, Lawra, Contesta
+- The human decided to merge both prerequisites scripts here (D2-D5). Repo created and seeded from the customization repo; `main` and `development` published.
+- Read-only phase 1 reviews; findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`. Notable: re-run trap, partial-download acceptance, ADK wait with no timeout, host IP not re-applied on re-run, and the unverified `RestartRequired` hypothesis.
+- Phase 2 waits on the human's answers to STATUS.md's open questions.
+
 ## 2026-12-04
 
 - Agents: consultant, Pshelly

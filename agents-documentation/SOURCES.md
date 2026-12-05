@@ -8,3 +8,4 @@
 | `~/Git/Orchestrator/claude/labs/ozo-ad-lab.md` | 2026-12-04 | Finished lab's shape (switch, IPs) | Current |
 | [OZO AD Lab Part II: Customization Prerequisites](https://onezeroone.dev/active-directory-lab-part-ii-customization-prerequisites/) | not yet read | The manual steps this script automates; read in M1 | To read |
 | PSScriptAnalyzer 1.25.0 run (default rules) | 2026-12-04 | Baseline: 3 Information findings, nothing at Warning or Error | Current |
+- **Active Directory Lab write-up, 8 posts** (https://onezeroone.dev/active-directory-lab-part-i-introduction/ onwards; read 2026-12-05). Posts 3 and 5 document the customization and installation prerequisites this script automates. Changes needed are journalled in `~/Git/Orchestrator/claude/global-projects/ozo-lab/WRITEUP-JOURNAL.md`.
