@@ -12,7 +12,7 @@
     .LICENSEURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/LICENSE
     .PROJECTURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites
     .ICONURI
-    .EXTERNALMODULEDEPENDENCIES OZO,OZOLogger
+    .EXTERNALMODULEDEPENDENCIES
     .REQUIREDSCRIPTS
     .EXTERNALSCRIPTDEPENDENCIES
     .RELEASENOTES https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/CHANGELOG.md

@@ -72,18 +72,24 @@ Describe "Script file" {
     }
     It "passes -Confirm:`$false to every state-changing call, which runs only after the script's own ShouldProcess" {
         # Start-Process is left out, because it has no -Confirm in Windows PowerShell 5.1
-        $Calls = Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer")
+        $Calls = @(Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer"))
+        # An empty match would make the loop below pass without checking anything
+        $Calls.Count | Should -BeGreaterThan 0
         ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -Be '$false' -Because $Call.Extent.Text
         }
     }
     It "calls Get-VMSwitch and Get-NetNat without -Name, which would treat the name as a wildcard pattern" {
-        ForEach ($Call in (Get-OZOTestCall -Name @("Get-VMSwitch", "Get-NetNat"))) {
+        $Calls = @(Get-OZOTestCall -Name @("Get-VMSwitch", "Get-NetNat"))
+        $Calls.Count | Should -BeGreaterThan 0
+        ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "Name" | Should -BeNullOrEmpty
         }
     }
     It "uses -LiteralPath, never -Path, for Remove-Item, Copy-Item and Move-Item (PaulBlart L1)" {
-        ForEach ($Call in (Get-OZOTestCall -Name @("Remove-Item", "Copy-Item", "Move-Item"))) {
+        $Calls = @(Get-OZOTestCall -Name @("Remove-Item", "Copy-Item", "Move-Item"))
+        $Calls.Count | Should -BeGreaterThan 0
+        ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "Path" | Should -BeNullOrEmpty -Because $Call.Extent.Text
             Get-OZOTestArgument -Call $Call -Parameter "LiteralPath" | Should -Not -BeNullOrEmpty -Because $Call.Extent.Text
         }
@@ -93,7 +99,9 @@ Describe "Script file" {
         $script:Text | Should -Not -Match 'Get-ChildItem -Path \$Env:TEMP'
     }
     It "never passes -Confirm to Start-Process, which Windows PowerShell 5.1 rejects" {
-        ForEach ($Call in (Get-OZOTestCall -Name @("Start-Process"))) {
+        $Calls = @(Get-OZOTestCall -Name @("Start-Process"))
+        $Calls.Count | Should -BeGreaterThan 0
+        ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -BeNullOrEmpty
         }
     }
@@ -119,6 +127,14 @@ Describe "PSScriptInfo" {
         $script:Text | Should -Match '\.AUTHOR Andy Lievertz <alievertz@onezeroone\.dev>'
         $script:Text | Should -Match '\.COMPANYNAME One Zero One'
         $script:Text | Should -Match ('(?m)^    \.COPYRIGHT ' + [Regex]::Escape('Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 2 only (GPL-2.0-only).') + '\r?$')
+    }
+    It "leaves .EXTERNALMODULEDEPENDENCIES empty, because the modules are in the PowerShell Gallery and #Requires carries them" {
+        # Publish-Script leaves the modules named in .EXTERNALMODULEDEPENDENCIES out of the published dependencies, so Install-Script wouldn't install them
+        $Field = @($script:Text -split '\r?\n' | Where-Object { $_ -match '^\s*\.EXTERNALMODULEDEPENDENCIES\b' })
+        $Field.Count | Should -Be 1
+        $Field[0].Trim() | Should -BeExactly ".EXTERNALMODULEDEPENDENCIES"
+        # Every module the script needs must then be in #Requires, which is where Publish-Script reads the dependencies from
+        @($script:Ast.ScriptRequirements.RequiredModules.Name | Sort-Object) | Should -Be @("OZO", "OZOLogger")
     }
 }
 
@@ -206,11 +222,15 @@ Describe "Parameters and help" {
     It "has a synopsis, a description, examples for both modes, inputs, outputs, links and notes" {
         $script:Help.Synopsis | Should -Not -BeNullOrEmpty
         ($script:Help.Description | Out-String) | Should -Match "3010"
-        (($script:Help.Description | Out-String) -replace '\s+', ' ') | Should -Match "Windows Server hosts are supported but untested"
+        # Match the key words, not the sentence, so a reword that keeps the promise doesn't break the test
+        # Tie Windows Server and "untested" into one sentence, so neither word can be satisfied by another sentence
+        (($script:Help.Description | Out-String) -replace '\s+', ' ') | Should -Match "\bWindows Server\b[^.]*\buntested\b"
         ($script:Help.Examples | Out-String) | Should -Match "-Customization"
         ($script:Help.Examples | Out-String) | Should -Match "-Installation"
         ($script:Help.Examples | Out-String) | Should -Match ([Regex]::Escape("-Installation -Member 'CONTOSO\alice'"))
-        ($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String | Should -Match "expected to work, but haven't been tested"
+        $MemberHelp = (($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String) -replace '\s+', ' '
+        # Tie Entra ID accounts and "untested" into one sentence; "Entra ID" alone also matches the sentence about groups
+        $MemberHelp | Should -Match "\bEntra ID accounts\b[^.]*\b(untested|haven't been tested|have not been tested|not (yet )?tested)\b"
         ($script:Help.inputTypes | Out-String) | Should -Not -BeNullOrEmpty
         ($script:Help.returnValues | Out-String) | Should -Match "OZOLabPrerequisiteResult"
         ($script:Help.relatedLinks | Out-String) | Should -Match "github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites"
@@ -227,16 +247,37 @@ Describe "Parameters and help" {
         $HelpText | Should -Not -BeNullOrEmpty
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $HelpMessage = (($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq "Parameter" }).NamedArguments | Where-Object { $_.ArgumentName -eq "HelpMessage" }).Argument.Value
-        ($HelpText -replace '\s+', ' ') | Should -BeLike ($HelpMessage + "*")
+        # A missing HelpMessage would make the pattern "*", which matches anything
+        $HelpMessage | Should -Not -BeNullOrEmpty
+        ($HelpText -replace '\s+', ' ') | Should -BeLike ([WildcardPattern]::Escape($HelpMessage) + "*")
     }
     It "marks the release commit pin as a release step, next to the parameter" {
-        $script:Text | Should -Match '# RELEASE STEP: when the OZO-Lab v2\.0\.0 tag exists, replace SET-AT-RELEASE with its full commit SHA'
+        # Match the key words on one comment line, not the sentence
+        $Lines = @($script:Text -split '\r?\n')
+        $Marker = @($Lines | Where-Object { $_ -match '^\s*#.*RELEASE STEP' })
+        $Marker.Count | Should -Be 1
+        # The line after the marker must declare the -LabReleaseCommit parameter
+        $Lines[[Array]::IndexOf($Lines, $Marker[0]) + 1] | Should -Match '\[String\]\$LabReleaseCommit\b'
+        $Marker[0] | Should -Match "SET-AT-RELEASE"
+        $Marker[0] | Should -Match "v2\.0\.0"
+        $Marker[0] | Should -Match "commit SHA"
     }
-    It "states in the -Member help exactly which accounts are refused" {
-        (($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String) -replace '\s+', ' ' | Should -Match ([Regex]::Escape("the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group."))
+    It "names in the -Member help each refused account and RID, local groups, and the warning not to give it a group" {
+        $MemberHelp = (($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String) -replace '\s+', ' '
+        # Match each refused account and RID, and the warning about groups, not the sentence
+        ForEach ($Pattern in @("\bGuest\b", "\b501\b", "Domain Users", "\b513\b", "Domain Guests", "\b514\b", "Domain Computers", "\b515\b", "local groups", "group from a user", "don't give it a group")) {
+            $MemberHelp | Should -Match $Pattern -Because ("the -Member help must name " + $Pattern)
+        }
     }
     It "explains which account is added in both modes' descriptions, so each role reads it (D5)" {
-        ([Regex]::Matches((($script:Help.Description | Out-String) -replace '\s+', ' '), [Regex]::Escape("The account added to the Hyper-V Administrators group is the one running the script."))).Count | Should -Be 2
+        # Check each mode's own paragraph for the key words, rather than counting an exact sentence
+        $Paragraphs = @((@($script:Help.Description | ForEach-Object { $_.Text }) -join "`n") -split '\r?\n\s*\r?\n')
+        ForEach ($Mode in @("-Customization", "-Installation")) {
+            $Paragraph = @($Paragraphs | Where-Object { $_.TrimStart().StartsWith($Mode + " ") })
+            $Paragraph.Count | Should -Be 1 -Because ("the description needs one paragraph for " + $Mode)
+            # Tie the group and the account running the script into one sentence; the mode's step list names the group on its own
+            ($Paragraph[0] -replace '\s+', ' ') | Should -Match "\bHyper-V Administrators group\b[^.]*\bthe (one|account) running the script\b" -Because $Mode
+        }
     }
     It "documents WhatIf and Confirm" {
         ForEach ($Name in @("WhatIf", "Confirm")) {

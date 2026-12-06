@@ -4,7 +4,7 @@
     .DESCRIPTION
     Imports Pester 5.5 or later explicitly, because Windows PowerShell 5.1 ships with Pester 3.4, then runs every test in the Tests\Unit folder. The unit tests mock Hyper-V, the network commands, the downloads, OZO and OZOLogger, so they need no elevation and never change the host; they must not be run in an elevated session. The opt-in tests in Tests\Live are not run. Run the script in both PowerShell 7 and Windows PowerShell 5.1.
 
-    The script exits with 0 only when the whole run passed. Otherwise it exits with the number of failed tests, containers and blocks (at least 1), so a test file that fails to load also fails the run. It refuses to run in an elevated session, exiting with 1, so that a mock that fails to load can never change the host.
+    The script exits with 0 only when the whole run passed. Otherwise it exits with the number of failed tests, containers and blocks (at least 1), so a test file that fails to load also fails the run. It writes a warning naming each skipped test, with the reason given to Set-ItResult -Skipped -Because, if any; skipped tests don't change the exit code. It refuses to run in an elevated session, exiting with 1, so that a mock that fails to load can never change the host.
     .PARAMETER Output
     Specifies the Pester output verbosity: None, Normal, Detailed or Diagnostic. The default is Normal.
     .EXAMPLE
@@ -13,6 +13,9 @@
     .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
     Runs the unit tests in Windows PowerShell 5.1.
+    .EXAMPLE
+    pwsh -NoProfile -NonInteractive -File .\Tests\Invoke-UnitTests.ps1
+    Runs the unit tests in PowerShell 7 without prompts, so a prompt that gets past the test doubles fails the run instead of waiting for an answer.
 #>
 
 # Parameters
@@ -35,6 +38,18 @@ $Configuration.Run.PassThru = $true
 $Configuration.Output.Verbosity = $Output
 # Run the tests
 $Result = Invoke-Pester -Configuration $Configuration
+# Iterate over the skipped tests; warn about each one, so a skip is never silent, without changing the exit code
+ForEach ($Test in @($Result.Skipped | Where-Object { $null -ne $_ })) {
+    # Get the reason that Set-ItResult -Skipped -Because recorded; a test skipped with -Skip, or without -Because, records none
+    $Reason = (@($Test.ErrorRecord | Where-Object { $null -ne $_ } | ForEach-Object { $_.Exception.Message -replace '^is skipped(, because |$)', '' } | Where-Object { [String]::IsNullOrWhiteSpace($_) -eq $false }) -join "; ")
+    # Determine if no reason was recorded
+    If ([String]::IsNullOrEmpty($Reason) -eq $true) {
+        # No reason; say so
+        $Reason = "no reason given"
+    }
+    # Warn, naming the test and the reason
+    Write-Warning -Message ("Skipped: " + $Test.ExpandedPath + " (" + $Reason + ")")
+}
 # Report the PowerShell and Pester versions in the verbose stream
 Write-Verbose -Message ("PowerShell " + $PSVersionTable.PSVersion + ", Pester " + (Get-Module -Name Pester).Version)
 # Determine if the run did not pass; a container that fails to load or a failed BeforeAll leaves its tests uncounted, so FailedCount alone can be 0

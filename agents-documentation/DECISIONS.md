@@ -110,3 +110,16 @@ supersedes the old one, and note that in the old entry.
 - **Risk:** a standard user who pre-creates `C:\ozo-lab` could swap it for a junction between the reparse-point check and the owner and ACL checks, then swap it back. That takes two swaps in a window of milliseconds, a suitable admin-owned, admin-only target that may not exist by default, and an attacker who is already a local user.
 - **Alternative:** hold one Windows handle (`CreateFile` with `FILE_FLAG_OPEN_REPARSE_POINT`, no delete sharing) across all the checks, through P/Invoke. Rejected: that code would cost more in maintenance and review than the risk is worth for a lab tool.
 - **Revisit if:** the script moves to a compiled module, or a simpler way to hold the folder becomes available.
+
+## D17: Help-text tests match key phrases, not whole sentences (2026-12-05)
+
+- **Decision:** The tests that read the help (`Tests/Unit/Script.Tests.ps1`) check the words that carry each promise to operators ("Windows Server" ... "untested", each refused account and RID, "Hyper-V Administrators group ... running the script" in each mode), not whole sentences.
+- **Alternatives:** keep exact-sentence tests (they break on harmless rewording, which teaches people to ignore red tests); drop them (the promises would lose their guard).
+- **Why:** The human chose the consultant's recommendation after Contesta's audit. Each loosened test still fails when its promise is removed (mutants by Pshelly and Contesta).
+- **Revisit if:** a reword that keeps the meaning still breaks a test, or a promise is lost without one failing.
+
+## D18: `.EXTERNALMODULEDEPENDENCIES` is empty (2026-12-05)
+
+- **Decision:** The PSScriptInfo field is empty; `#Requires` alone declares OZO and OZOLogger. A PSScriptInfo test pins both.
+- **Why:** Publish-Script leaves out modules listed in that field, so `Install-Script` wouldn't install them for operators. The field is for modules that aren't in the Gallery, and both are (`Find-Module`, 2026-12-05). Found by Pshelly; same fix in Create-VMs (its D20).
+- **Revisit if:** the script depends on a module that isn't in the PowerShell Gallery.

@@ -23,9 +23,13 @@ Phase 2 step 4 (documentation, licensing, security follow-ups) is done here:
   accepted risks merged in). The human's choices: same-organisation ISO
   hand-over, the email stays, private vulnerability reporting is on.
 
-**Tests:** 308/308 on pwsh 7, Windows PowerShell 5.1 and pwsh 7
-`-NonInteractive`, exit 0 (2026-12-05); PSSA 0. Commands in
-[KNOWLEDGE.md](KNOWLEDGE.md). Contesta hasn't audited the suite yet.
+**Tests:** Contesta's final official run (2026-12-05) was **green and sound**: 309/309 on pwsh 7, Windows PowerShell 5.1
+and pwsh 7 `-NonInteractive`, exit 0; PSSA 0. She proved the 2026-12-05
+"fails on the old code" tests with eight mutants. From her audit, Pshelly
+guarded the HelpMessage test against an empty pattern, added count > 0
+guards, and loosened the help-text tests to key phrases (D17). Pshelly also
+emptied `.EXTERNALMODULEDEPENDENCIES` with a test (D18). Commands in
+[KNOWLEDGE.md](KNOWLEDGE.md).
 
 ## Blocker
 
@@ -33,25 +37,23 @@ None.
 
 ## Next steps
 
-1. **Contesta:** audit and official run of the unit suite on all three
-   runs. Also ask her to look at the "fails on the old code" tests from
-   2026-12-05 (Pshelly proved them against scratchpad copies). Run her only
-   when no other agent is editing this repo.
-2. **At release (global OVERVIEW.md, step 2a):** after the OZO-Lab `v2.0.0`
+1. **At release (global OVERVIEW.md, step 2a):** after the OZO-Lab `v2.0.0`
    tag exists, replace the `SET-AT-RELEASE` default of `-LabReleaseCommit`
    (`ozo-lab-implement-prerequisites.ps1:135-136`) with
    `git rev-parse v2.0.0^{commit}`, update its assertion in
-   `Tests/Unit/Script.Tests.ps1`, and rerun. Set the CHANGELOG date (the
-   `2026-Dec-05` rows are placeholders).
-3. **The elevated Live run** (`Tests\Live`, 11 tests; the human, on rebuild
+   `Tests/Unit/Script.Tests.ps1`, and rerun all three runs. Set the
+   CHANGELOG date (the `2026-Dec-05` rows are placeholders).
+2. **The elevated Live run** (`Tests\Live`, 11 tests; the human, on rebuild
    day or sooner). If `:72` passes, the new folder's owner is Administrators:
    have Pshelly drop `CurrentUserSid` from the post-check (`:1720`). If it
    fails, Pshelly adds `SetOwner(Administrators)` right after creation.
-4. **Rebuild day:**
+3. **Rebuild day:**
    - check the evaluation ISO SHA-256 pins against fresh downloads;
    - do a real run on `ZA-XPS-8940`;
    - on the lab client, a standard domain user who elevates with
-     domain-admin credentials should see the `-Member` prompt.
+     domain-admin credentials should see the `-Member` prompt;
+   - after publishing, check that `Install-Script` pulls in OZO and
+     OZOLogger (D18).
 
 ## Done but unverified
 

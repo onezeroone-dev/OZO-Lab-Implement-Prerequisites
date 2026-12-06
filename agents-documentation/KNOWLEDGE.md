@@ -16,7 +16,22 @@ They're in git history if needed.
   and `pwsh -NoProfile -NonInteractive -File .\Tests\Invoke-UnitTests.ps1`.
   **Verified** 2026-12-05: 308/308 on all three, exit 0 (Pshelly; Commela
   and Lawra reran the first two after their edits). The tests strip
-  `#Requires` and mock every OZO function. Contesta hasn't audited them yet.
+  `#Requires` and mock every OZO function. After Contesta's audit fixes
+  (Pshelly, 2026-12-05): still 308/308 on all three, exit 0. After the
+  follow-ups from Contesta's notes (Pshelly, 2026-12-05): still 308/308 on
+  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes.
+- General PowerShell and Pester pitfalls, including how to start the 5.1 run correctly, are in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` (moved there 2026-12-05). Only this project's specifics stay here.
+- The help-text tests match **key phrases**, not whole sentences (for example
+  each refused RID). Where two words must belong together they're tied
+  into one sentence with `[^.]*`: "Windows Server ... untested" in the
+  description, "Entra ID
+  accounts ... untested" in the -Member help, and "Hyper-V Administrators
+  group ... the one running the script" in each mode's paragraph; the
+  RELEASE STEP comment must sit on the line just before `[String]$LabReleaseCommit`.
+  Each proven by a mutant on 2026-12-05, so a reword that keeps the meaning shouldn't break
+  them; removing the promise still does (proven by mutants, 2026-12-05). The
+  HelpMessage test first checks that the HelpMessage isn't empty, because an
+  empty one makes the `-BeLike` pattern `"*"`.
 - `Tests/Unit/Script.Tests.ps1` reads the comment-based help, so run the
   suite after any change to the help, even a documentation-only one.
 - **Live tests** (opt-in, never run yet): `Tests\Live\Live.Tests.ps1`, 11
@@ -88,24 +103,19 @@ They're in git history if needed.
 
 ## Pitfalls and fixes
 
-- **5.1 class parse:** naming `[System.IO.FileSystemAclExtensions]` in a
-  class body makes Windows PowerShell 5.1 refuse the whole script at parse
-  time. Look the type up by name at run time (`-as [Type]`). **Verified**
-  2026-12-05: Pshelly's first draft of D failed on 5.1 only. Always run the
-  5.1 suite.
-- **Junction cleanup on 5.1:** `Remove-Item -Recurse` can delete a
-  junction's target. Remove junctions non-recursively first (the Live
-  AfterAll does). **Inferred** (well-known 5.1 behaviour).
-- **5.1 `Get-ChildItem -Recurse` follows junctions**; PowerShell 7 doesn't.
-  The reparse-point walk is protected on 5.1 only by stopping at the first
-  match (`Select-Object -First 1`). **Inferred** (PaulBlart, from memory).
-- **Slow downloads under 5.1:** the progress bar slows `Invoke-WebRequest`
-  badly, so the script sets `$ProgressPreference = "SilentlyContinue"`
-  (`:1836`). **Verified** (reading).
-- **Scripted edits:** a backslash escape in a scripted replace twice put a
-  stray control character into a file on 2026-12-05 (a BEL in a test, and a
-  mangled `\10` in the ADK path). Both were caught and fixed. After a
-  scripted edit, scan for control characters. **Verified**.
+The general pitfalls first found here (5.1 class parse, junctions on 5.1,
+slow `Invoke-WebRequest`) are in
+`~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, and the rule
+to scan for control characters after a scripted edit is in the global
+`CLAUDE.md`. How they apply here:
+
+- The ACL extension type is looked up at run time (`-as [Type]`), because
+  Pshelly's first draft of D failed on 5.1 only. **Verified** 2026-12-05.
+- The Live AfterAll removes junctions non-recursively first, and the
+  reparse-point walk stops at the first match (`Select-Object -First 1`),
+  which is its only protection on 5.1. **Inferred**.
+- The script sets `$ProgressPreference = "SilentlyContinue"` (`:1836`).
+  **Verified** (reading).
 
 ## Hypotheses to test
 

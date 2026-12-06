@@ -26,5 +26,5 @@ Goal: one Gallery script with `-Customization` and `-Installation` modes, replac
 - [x] **M5: Seed and phase 1 reviews.** Seeded 2026-12-05; findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
 - [x] **M6: Merged script and Pester suite** (Pshelly). Done 2026-12-05 after the -Member, Server-host and review-fix rounds: 291/291 on 7, 5.1 and 7 `-NonInteractive`; PSSA 0. History: Built 2026-12-05: 201/201 on 7.6.10 and 5.1, PSSA 0. Left: the `v2.0.0` tag pin, and D7's account parameter.
 - [x] **M7: Docs and licensing** (Commela, Lawra). Done 2026-12-05: README, CHANGELOG, help, comments, licence and terms wording, SECURITY.md. PaulBlart confirmed D12 with changes; Pshelly built them (A-D, F) plus D15; PaulBlart re-checked and closed L2. 308/308 on three runs.
-- [ ] **M8: Contesta audit**, then a real run on a host.
+- [~] **M8: Contesta audit**, then a real run on a host. Audit done 2026-12-05: green and sound, 309/309 on 7, 5.1 and -NonInteractive. The real run is pending.
 - [ ] **M9: Release 1.0.0** (D11), per the OZO Lab release order.
