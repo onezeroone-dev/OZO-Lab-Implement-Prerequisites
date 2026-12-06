@@ -7,6 +7,7 @@ Newest first. Use 3–6 lines per session.
 - Agents: consultant, Contesta, Pshelly, Commela
 - Contesta audited the suite and proved the 2026-12-05 regression tests with eight mutants. Pshelly guarded the HelpMessage test, added count > 0 guards, and loosened the help-text tests to key phrases (D17, the human's choice); the runner now warns about skipped tests.
 - Pshelly emptied `.EXTERNALMODULEDEPENDENCIES` with a test (D18, from global STATUS step 2). Commela added the `-NonInteractive` run to the README and the runner's help. Contesta's final official run: green and sound, 309/309 on 7, 5.1 and -NonInteractive.
+- The human chose a build test from the local `development` branches before any release, with `C:\ozo-lab` hand-filled from a local `git archive` of OZO-Lab (global OVERVIEW.md, "Build test before release").
 
 ## 2026-12-05 (OZO Lab rework, phase 2 step 4)
 

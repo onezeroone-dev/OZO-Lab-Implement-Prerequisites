@@ -37,23 +37,23 @@ None.
 
 ## Next steps
 
-1. **At release (global OVERVIEW.md, step 2a):** after the OZO-Lab `v2.0.0`
+1. **The elevated Live run** (`Tests\Live`, 11 tests; the human, before the
+   build test). If `:72` passes, the new folder's owner is Administrators:
+   have Pshelly drop `CurrentUserSid` from the post-check (`:1720`). If it
+   fails, Pshelly adds `SetOwner(Administrators)` right after creation.
+2. **Build test from the local `development` branch** (global STATUS step 1):
+   with `C:\ozo-lab` hand-filled ([KNOWLEDGE.md](KNOWLEDGE.md), "Build test
+   with a hand-filled lab folder"), run `-Customization` and `-Installation`
+   on `ZA-XPS-8940`. Check the evaluation ISO SHA-256 pins against fresh
+   downloads. On the lab client, a standard domain user who elevates with
+   domain-admin credentials should see the `-Member` prompt.
+3. **At release (global OVERVIEW.md, step 2a):** after the OZO-Lab `v2.0.0`
    tag exists, replace the `SET-AT-RELEASE` default of `-LabReleaseCommit`
    (`ozo-lab-implement-prerequisites.ps1:135-136`) with
    `git rev-parse v2.0.0^{commit}`, update its assertion in
    `Tests/Unit/Script.Tests.ps1`, and rerun all three runs. Set the
-   CHANGELOG date (the `2026-Dec-05` rows are placeholders).
-2. **The elevated Live run** (`Tests\Live`, 11 tests; the human, on rebuild
-   day or sooner). If `:72` passes, the new folder's owner is Administrators:
-   have Pshelly drop `CurrentUserSid` from the post-check (`:1720`). If it
-   fails, Pshelly adds `SetOwner(Administrators)` right after creation.
-3. **Rebuild day:**
-   - check the evaluation ISO SHA-256 pins against fresh downloads;
-   - do a real run on `ZA-XPS-8940`;
-   - on the lab client, a standard domain user who elevates with
-     domain-admin credentials should see the `-Member` prompt;
-   - after publishing, check that `Install-Script` pulls in OZO and
-     OZOLogger (D18).
+   CHANGELOG date (the `2026-Dec-05` rows are placeholders). After
+   publishing, check that `Install-Script` pulls in OZO and OZOLogger (D18).
 
 ## Done but unverified
 

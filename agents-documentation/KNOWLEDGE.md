@@ -125,3 +125,33 @@ to scan for control characters after a scripted edit is in the global
 - A DISM image left mounted under `Mount` shows real junctions, which is
   why `Mount` isn't searched. **Hypothesis** (Pshelly is confident; not seen
   on a real mount).
+
+## Build test with a hand-filled lab folder
+
+- **An existing lab folder skips the download.** If `-LabPath` (default
+  `C:\ozo-lab`) exists, `-Customization` checks only that it's complete and
+  admin-only, and never downloads or checks the commit pin
+  (`ozo-lab-implement-prerequisites.ps1:948-958`). Complete means
+  `Builds\Client`, `Builds\Server`, `WIM\Windows Client`,
+  `WIM\Windows Server`, `ISO` and `Mount` exist (`GetMissingLabItems`,
+  `:1068-1080`). Admin-only means owned by Administrators or SYSTEM, no
+  other account has access, and no junctions or symbolic links
+  (`EnsureLabAcl`, about `:1084-1113`). The download path itself creates
+  `ISO` and `Mount` and sets Administrators as owner (`:1005-1020`).
+  **Verified** by reading the code, 2026-12-05; not yet run.
+- **Commands** (elevated PowerShell on `ZA-XPS-8940`; the human chose this for
+  the pre-release build test, global OVERVIEW.md). `git archive` makes the
+  same tree as GitHub's release zipball, from the committed `development`
+  branch. Remove any earlier `C:\ozo-lab` first. **Inferred** that the
+  `icacls` lines satisfy `EnsureLabAcl`; if they don't, the script refuses
+  with a message and changes nothing.
+
+  ```powershell
+  $Src = "$HOME\Git\Orchestrator\OZO-Lab"
+  $Zip = Join-Path $Env:TEMP "ozo-lab-development.zip"
+  git -C $Src archive --format=zip --output=$Zip development
+  Expand-Archive -LiteralPath $Zip -DestinationPath "C:\ozo-lab"
+  New-Item -ItemType Directory -Path "C:\ozo-lab\ISO","C:\ozo-lab\Mount" -Force
+  icacls "C:\ozo-lab" /setowner "*S-1-5-32-544" /T /C
+  icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /T /C
+  ```
