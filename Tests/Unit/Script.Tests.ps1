@@ -63,7 +63,8 @@ Describe "Script file" {
     It "passes -ErrorAction Stop to every call that a Try block must catch" {
         $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Invoke-WebRequest", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-AuthenticodeSignature", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer")
         # The pending-restart key check is the one deliberate exception: it only warns, so an unreadable key counts as absent
-        $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-Item -LiteralPath `$Key *" })
+        # The local-group check is another: "not found" there means "not a local group"
+        $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-Item -LiteralPath `$Key *" -and $_.Extent.Text -notlike "Get-LocalGroup -SID `$Sid -ErrorAction SilentlyContinue" })
         $Calls.Count | Should -BeGreaterThan 30
         ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "ErrorAction" | Should -Be "Stop" -Because $Call.Extent.Text
@@ -157,6 +158,7 @@ Describe "Parameters and help" {
         @{ Name = "LabZipPath"; Sets = "Customization" }
         @{ Name = "LabReleaseUri"; Sets = "Customization" }
         @{ Name = "EvaluationISOs"; Sets = "Customization" }
+        @{ Name = "LabReleaseCommit"; Sets = "Customization" }
         @{ Name = "CustomISOPaths"; Sets = "Installation" }
     ) {
         $Actual = @($script:Command.ParameterSets | Where-Object { $_.Parameters.Name -contains $Name } | ForEach-Object { $_.Name } | Sort-Object) -join ","
@@ -188,6 +190,7 @@ Describe "Parameters and help" {
         @{ Name = "LabPath"; Default = '(Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab")' }
         @{ Name = "LabZipPath"; Default = '""' }
         @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0"' }
+        @{ Name = "LabReleaseCommit"; Default = '"SET-AT-RELEASE"' }
     ) {
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $Parameter.DefaultValue.Extent.Text | Should -Be $Default
@@ -218,13 +221,19 @@ Describe "Parameters and help" {
         $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only."))
         $Notes.Trim() | Should -Match "for details\.$"
     }
-    It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "EvaluationISOs", "CustomISOPaths") {
+    It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "CustomISOPaths") {
         $Name = $_
         $HelpText = (($script:Help.parameters.parameter | Where-Object { $_.name -eq $Name }).description | Out-String).Trim()
         $HelpText | Should -Not -BeNullOrEmpty
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $HelpMessage = (($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq "Parameter" }).NamedArguments | Where-Object { $_.ArgumentName -eq "HelpMessage" }).Argument.Value
         ($HelpText -replace '\s+', ' ') | Should -BeLike ($HelpMessage + "*")
+    }
+    It "marks the release commit pin as a release step, next to the parameter" {
+        $script:Text | Should -Match '# RELEASE STEP: when the OZO-Lab v2\.0\.0 tag exists, replace SET-AT-RELEASE with its full commit SHA'
+    }
+    It "states in the -Member help exactly which accounts are refused" {
+        (($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String) -replace '\s+', ' ' | Should -Match ([Regex]::Escape("the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group."))
     }
     It "explains which account is added in both modes' descriptions, so each role reads it (D5)" {
         ([Regex]::Matches((($script:Help.Description | Out-String) -replace '\s+', ' '), [Regex]::Escape("The account added to the Hyper-V Administrators group is the one running the script."))).Count | Should -Be 2

@@ -435,7 +435,7 @@ Describe "ozo-lab-implement-prerequisites" {
                 $Run = Invoke-Run -Parameters $script:Parameters
                 Should -Invoke -CommandName Get-OZOYesNo -Times 1 -Exactly
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:OtherSid }
-                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Y adds " + $script:OtherName + ", so it can use Hyper-V without elevating; N adds " + $script:CurrentName + " instead."))
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Y adds " + $script:OtherName + ", so it can use Hyper-V without elevating; N adds " + $script:CurrentName + " instead. This gives the account you choose near-administrator access to this computer. Answer N if you keep a separate administrator account on purpose."))
                 ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape($script:OtherName + " isn't a local administrator. Hyper-V Administrators membership is close to full administrator access to this computer: anything running as " + $script:OtherName + " can use Hyper-V to take control of it."))
                 (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape("To remove " + $script:OtherName + " from Hyper-V Administrators later"))
             }
@@ -528,12 +528,23 @@ Describe "ozo-lab-implement-prerequisites" {
                 @{ Value = "BUILTIN\Users" }
                 @{ Value = "S-1-5-21-1-2-3-513" }
                 @{ Value = "S-1-5-21-1-2-3-515" }
+                @{ Value = "S-1-5-21-1-2-3-501" }
+                @{ Value = "S-1-5-21-1-2-3-514" }
             ) {
                 $script:Parameters.Member = $Value
                 $Run = Invoke-Run -Parameters $script:Parameters
                 (Get-Step $Run "Environment").Message | Should -Match "isn't a single user account"
                 $Run.ExitCode | Should -Be 1
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+                Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+            }
+            It "regression: refuses a local group given as a SID, before any step (PaulBlart D7)" {
+                $GroupSid = (New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $script:OtherSid).AccountDomainSid.Value + "-1099"
+                (Get-OZOTestState).LocalGroupSids.Add($GroupSid)
+                $script:Parameters.Member = $GroupSid
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "Environment").Message | Should -Match "is a local group, not a user account"
+                $Run.ExitCode | Should -Be 1
                 Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
             }
             It "skips the administrator check when -Member names the running account" {
@@ -657,7 +668,40 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "restricts the staging folder to administrators before copying into it (PaulBlart L2)" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
+            # Once when the staging folder is created, and once more when Administrators becomes the owner of everything in it
+            Should -Invoke -CommandName Set-Acl -Times 2 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
+        }
+        It "makes Administrators the owner of every item it copied, before moving the release into place (PaulBlart L2)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\Client\OZO AD Lab") -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" } -Times 1 -Exactly
+            Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\README.md") } -Times 1 -Exactly
+        }
+        It "regression: refuses an existing folder that isn't owned by Administrators or SYSTEM, and changes nothing (PaulBlart L2)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Owners[$script:LabPath] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "isn't owned by Administrators or SYSTEM"
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
+        }
+        It "regression: refuses a folder other accounts can change when an item in it isn't owned by Administrators or SYSTEM" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
+            (Get-OZOTestState).Acl = $Loose
+            $Planted = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab"
+            (Get-OZOTestState).Owners[$Planted] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("'" + $Planted + "' isn't owned by Administrators or SYSTEM"))
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
+        }
+        It "trusts a folder owned by Administrators with an admin-only ACL without walking it, because only administrators can have created anything inside" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Owners[(Join-Path -Path $script:LabPath -ChildPath "ISO")] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Satisfied"
         }
         It "regression: keeps a complete folder that is admin-only, and downloads nothing (the old script refused to rerun)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -702,17 +746,28 @@ Describe "ozo-lab-implement-prerequisites" {
             @(Get-ChildItem -LiteralPath (Get-OZOTestState).Root -Filter "*.partial").Count | Should -Be 0
             @(Get-ChildItem -LiteralPath (Get-OZOTestState).Temp).Count | Should -Be 0
         }
-        It "warns, but continues, when the archive folder has an unexpected name" {
-            (Get-OZOTestState).ArchiveFolders = @("someone-else-Repo-abc")
+        It "regression: fails, and creates no lab folder, when <Case> (PaulBlart L3)" -ForEach @(
+            @{ Case = "the archive folder has an unexpected name"; Folder = "someone-else-Repo-abc"; Commit = "0123abcdef0123abcdef0123abcdef0123abcdef"; Pattern = "not onezeroone-dev-OZO-Lab-<commit>" }
+            @{ Case = "the archive is from another commit"; Folder = "onezeroone-dev-OZO-Lab-fedcba9"; Commit = "0123abcdef0123abcdef0123abcdef0123abcdef"; Pattern = "from commit fedcba9, not the pinned commit 0123abcdef" }
+            @{ Case = "the script still has the release-step placeholder"; Folder = "onezeroone-dev-OZO-Lab-0123abc"; Commit = "SET-AT-RELEASE"; Pattern = "no pinned OZO Lab release commit \(-LabReleaseCommit is 'SET-AT-RELEASE'\)" }
+        ) {
+            (Get-OZOTestState).ArchiveFolders = @($Folder)
+            $script:Parameters.LabReleaseCommit = $Commit
             $Run = Invoke-Run -Parameters $script:Parameters
-            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "someone-else-Repo-abc"
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match $Pattern
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+            $Run.ExitCode | Should -Be 1
         }
-        It "accepts the release folder before and after the repository rename" -ForEach @("onezeroone-dev-OZO-AD-Lab-c2cf30e", "onezeroone-dev-OZO-Lab-0123abcdef") {
-            (Get-OZOTestState).ArchiveFolders = @($_)
+        It "accepts the pinned commit, short or full, before and after the repository rename: <Folder> with <Commit>" -ForEach @(
+            @{ Folder = "onezeroone-dev-OZO-AD-Lab-c2cf30e"; Commit = "c2cf30e" }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Commit = "0123abcdef0123abcdef0123abcdef0123abcdef" }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abcdef"; Commit = "0123ABC" }
+        ) {
+            (Get-OZOTestState).ArchiveFolders = @($Folder)
+            $script:Parameters.LabReleaseCommit = $Commit
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            Get-OZOTestLogMessage -Level Warning | Should -BeNullOrEmpty
         }
         It "regression: never deletes anything else in %TEMP% (PaulBlart L1)" {
             $Decoy = Join-Path -Path (Get-OZOTestState).Temp -ChildPath "onezeroone-dev-OZO-AD-Lab-decoy"
@@ -783,6 +838,23 @@ Describe "ozo-lab-implement-prerequisites" {
             Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "client-evaluation.iso") | Should -BeFalse
             @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
             $Run.ExitCode | Should -Be 1
+        }
+        It "regression: fails, and keeps the file, when an ISO already there doesn't match its pinned hash (PaulBlart L4)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Existing = Join-Path -Path $script:IsoDir -ChildPath "server-evaluation.iso"
+            Set-Content -LiteralPath $Existing -Value "tampered" -NoNewline
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "server-evaluation\.iso: the existing file has the SHA-256 hash"
+            Get-Content -LiteralPath $Existing -Raw | Should -Be "tampered"
+            # Only the first run downloaded it; the second neither downloaded nor deleted it
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
+        }
+        It "accepts an ISO already there that matches its pinned hash, without downloading it" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
         }
         It "fails for an entry without a URI" {
             $script:Parameters.EvaluationISOs["broken.iso"] = @{ Sha256 = "AB" }
@@ -953,6 +1025,9 @@ Describe "OZOLabPrerequisites static methods" {
             @{ Sid = "S-1-5-21-1-2-3-500"; Allowed = $true }
             @{ Sid = "S-1-12-1-1-2-3-4"; Allowed = $true }
             @{ Sid = "S-1-5-21-1-2-3-513"; Allowed = $false }
+            @{ Sid = "S-1-5-21-1-2-3-501"; Allowed = $false }
+            @{ Sid = "S-1-5-21-1-2-3-514"; Allowed = $false }
+            @{ Sid = "S-1-5-21-1-2-3-5014"; Allowed = $true }
             @{ Sid = "S-1-5-21-1-2-3-515"; Allowed = $false }
             @{ Sid = "S-1-5-21-1-2-3-5130"; Allowed = $true }
             @{ Sid = "S-1-1-0"; Allowed = $false }
@@ -987,6 +1062,18 @@ Describe "OZOLabPrerequisites static methods" {
             @{ Arguments = @("pwsh.dll", "-NoLogo"); Expected = $false }
         ) {
             $script:Class::TestNonInteractive([String[]]$Arguments) | Should -Be $Expected
+        }
+    }
+    Describe "TestReleaseCommit" {
+        It "returns an empty string only for a matching commit: <Folder> / <Expected>" -ForEach @(
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $true }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abcdef0123abcdef0123abcdef0123abcdef"; Expected = "0123abc"; Ok = $true }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abd"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Expected = "SET-AT-RELEASE"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Expected = "0123ab"; Ok = $false }
+            @{ Folder = "onezeroone-dev-Other-0123abc"; Expected = "0123abc"; Ok = $false }
+        ) {
+            ([String]::IsNullOrEmpty($script:Class::TestReleaseCommit($Folder, $Expected))) | Should -Be $Ok
         }
     }
     Describe "GetExitCode" {

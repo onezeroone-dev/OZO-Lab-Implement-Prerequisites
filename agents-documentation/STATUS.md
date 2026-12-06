@@ -30,19 +30,19 @@ None.
 
 ## Next steps
 
-1. **Pshelly:**
-   - confirm the version is **1.0.0** (D11) and pin `LabReleaseUri`
-     (`ozo-lab-implement-prerequisites.ps1:124`, now the placeholder `v1.1.0`)
-     to `.../releases/tags/v2.0.0`;
-   - update the matching default assertion in `Tests\Unit\Script.Tests.ps1`;
-   - rerun the suite on both editions.
-2. **Pshelly builds two agreed designs, with tests:**
-   - the `-Member` parameter, plus desktop-account detection and a prompt
-     ([DECISIONS.md](DECISIONS.md) D7, design agreed with Dinny);
-   - Windows Server host support through `Install-WindowsFeature`, with a
-     clear failure when no Hyper-V feature is found (D10; untested, and the
-     docs say so). Linny verified that `Microsoft-Hyper-V-All` returns
-     `$null` on Server 2025.
+1. **Done 2026-12-05:**
+   - version 1.0.0, the `v2.0.0` tag pin and the `-Member` design (D7);
+   - Server hosts (D10);
+   - the step 3b review fixes: L2 owner anchor (D12), release-commit pin
+     (D13), hashing existing ISOs, the account-type limits (D14) and the
+     risk sentence in the prompt.
+
+   Suite: 291/291 on 7, 5.1 and 7 with `-NonInteractive`; PSSA 0.
+2. **At release:** replace the `SET-AT-RELEASE` default of
+   `-LabReleaseCommit` (`# RELEASE STEP:` comment, near `:135`) with
+   `git rev-parse v2.0.0^{commit}`. Update its assertion in
+   `Tests/Unit/Script.Tests.ps1` and rerun. Until then every real
+   `-Customization` run fails at LabResources, by design.
 3. **Step 4:** Commela, then Lawra, then Contesta.
    - Commela writes the README with:
      - a "Restarts" section (exit codes 0/3010/1, the rerun command);

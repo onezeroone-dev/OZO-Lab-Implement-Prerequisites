@@ -49,7 +49,7 @@
     .PARAMETER LocalGroup
     Specifies the local group to add the account to, by SID or name. The default is "S-1-5-32-578", the SID of the Hyper-V Administrators group, which works in every Windows language.
     .PARAMETER Member
-    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. Only user accounts can be added: well-known groups such as Everyone and Authenticated Users, Domain Users and Domain Computers are refused. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
+    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. The script refuses well-known groups and accounts (SIDs that don't start with S-1-5-21- or S-1-12-1-, such as Everyone and Authenticated Users), the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
     .PARAMETER PrefixLength
     Specifies the prefix length of the lab network. The default is 24.
     .PARAMETER Subnet
@@ -63,13 +63,15 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". If the folder already exists and is complete, it is kept; if it is incomplete, the script stops and asks you to remove it.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". If the folder already exists and is complete, it is kept; if it is incomplete, or isn't owned by Administrators or SYSTEM (so another account may have created or changed it), the script stops and asks you to remove it.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change.
     .PARAMETER LabReleaseUri
     Specifies the GitHub API URI of the OZO Lab release to download. Customization only. The alias is OZOADLabZipUri. The default is the release that this version of the script was tested with.
+    .PARAMETER LabReleaseCommit
+    Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. Customization only. GitHub names the archive's folder after the commit, and the script refuses an archive from any other commit. The default is the commit of the release this version of the script was tested with; if you change -LabReleaseUri, give the matching commit too.
     .PARAMETER EvaluationISOs
-    Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is either a URI or a hashtable with the keys Uri and Sha256; a download whose SHA-256 hash doesn't match is deleted. The default downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs (build 26100.1742) and checks their hashes.
+    Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is either a URI or a hashtable with the keys Uri and Sha256; a download whose SHA-256 hash doesn't match is deleted, and an ISO already in the folder whose hash doesn't match fails the step (it isn't deleted). The default downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs (build 26100.1742) and checks their hashes.
     .PARAMETER CustomISOPaths
     Specifies the custom ISOs that the installation needs. Installation only. The default is OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso in your Downloads folder.
     .PARAMETER WhatIf
@@ -130,6 +132,8 @@ Param (
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the folder for the OZO Lab release.")][Alias("OZOADLabPath")][ValidateNotNullOrEmpty()][String]$LabPath = (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab"),
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the OZO Lab release archive while it is extracted.")][Alias("OZOADLabZipPath")][String]$LabZipPath = "",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0",
+    # RELEASE STEP: when the OZO-Lab v2.0.0 tag exists, replace SET-AT-RELEASE with its full commit SHA (git rev-parse v2.0.0^{commit}). Until then, every real -Customization run fails at the LabResources step, on purpose.
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits.")][ValidateNotNullOrEmpty()][String]$LabReleaseCommit = "SET-AT-RELEASE",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources.")][ValidateNotNull()][Hashtable]$EvaluationISOs = @{
         "microsoft-windows-client-evaluation.iso" = @{
             Uri    = "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
@@ -350,7 +354,7 @@ Class OZOLabPrerequisites {
             If ($Text -match '^S-1-') {
                 # SID; check it before looking up its name
                 $Sid = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Text
-                [String] $Refusal = [OZOLabPrerequisites]::TestAllowedSid($Sid.Value,$Account)
+                [String] $Refusal = [OZOLabPrerequisites]::TestAllowedSid($Sid.Value,$Account) + [OZOLabPrerequisites]::TestLocalGroup($Sid.Value,$Account)
                 If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
                     $Result.Error = $Refusal
                     return $Result
@@ -361,6 +365,10 @@ Class OZOLabPrerequisites {
                 # Name; look up its SID, then its full name
                 $Sid = (New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $Text).Translate([System.Security.Principal.SecurityIdentifier])
                 [String] $Refusal = [OZOLabPrerequisites]::TestAllowedSid($Sid.Value,$Account)
+                # Determine if the SID is allowed; then check that it isn't a local group
+                If ([String]::IsNullOrEmpty($Refusal) -eq $true) {
+                    $Refusal = [OZOLabPrerequisites]::TestLocalGroup($Sid.Value,$Account)
+                }
                 If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
                     $Result.Error = $Refusal
                     return $Result
@@ -377,13 +385,24 @@ Class OZOLabPrerequisites {
     }
     # METHODS: TestAllowedSid static method
     static [String] TestAllowedSid([String]$Sid,[String]$Account) {
-        # Allow only domain or local accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-), and refuse Domain Users (513) and Domain Computers (515)
-        [String] $Refusal = "'" + $Account + "' (" + $Sid + ") isn't a single user account; well-known groups such as Everyone, Domain Users and Domain Computers can't be added. Use DOMAIN\user, COMPUTER\user or a SID."
+        # Allow only domain or local accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-), and refuse Guest (501), Domain Users (513), Domain Guests (514) and Domain Computers (515)
+        [String] $Refusal = "'" + $Account + "' (" + $Sid + ") isn't a single user account that can be added; well-known groups such as Everyone, the Guest account, Domain Users, Domain Guests and Domain Computers are refused. Use DOMAIN\user, COMPUTER\user or a SID."
         If ($Sid -notmatch '^S-1-5-21-' -And $Sid -notmatch '^S-1-12-1-') {
             return $Refusal
         }
-        If ($Sid -match '^S-1-5-21-.*-(513|515)$') {
+        If ($Sid -match '^S-1-5-21-.*-(501|513|514|515)$') {
             return $Refusal
+        }
+        return ""
+    }
+    # METHODS: TestLocalGroup static method
+    static [String] TestLocalGroup([String]$Sid,[String]$Account) {
+        # Return why a SID that belongs to a local group can't be added, or an empty string; a local user passes, and domain and Microsoft Entra ID accounts can't be told apart from groups here, so they pass too
+        If ($null -ne (Get-LocalUser -SID $Sid -ErrorAction SilentlyContinue)) {
+            return ""
+        }
+        If ($null -ne (Get-LocalGroup -SID $Sid -ErrorAction SilentlyContinue)) {
+            return ("'" + $Account + "' (" + $Sid + ") is a local group, not a user account. Use DOMAIN\user, COMPUTER\user or a SID.")
         }
         return ""
     }
@@ -594,7 +613,7 @@ Class OZOLabPrerequisites {
                 # Ask which account to add, unless the session can't prompt
                 [String] $Answer = ""
                 If ($this.NonInteractive -eq $false) {
-                    $this.ozoLogger.Write(("This script is running as " + $this.CurrentUserName + ", but your desktop is signed in as " + $this.DesktopName + ". Add " + $this.DesktopName + " to " + $GroupName + "? Y adds " + $this.DesktopName + ", so it can use Hyper-V without elevating; N adds " + $this.CurrentUserName + " instead."),"Information")
+                    $this.ozoLogger.Write(("This script is running as " + $this.CurrentUserName + ", but your desktop is signed in as " + $this.DesktopName + ". Add " + $this.DesktopName + " to " + $GroupName + "? Y adds " + $this.DesktopName + ", so it can use Hyper-V without elevating; N adds " + $this.CurrentUserName + " instead. This gives the account you choose near-administrator access to this computer. Answer N if you keep a separate administrator account on purpose."),"Information")
                     Try {
                         $Answer = Get-OZOYesNo
                     } Catch {
@@ -804,7 +823,7 @@ Class OZOLabPrerequisites {
                 $this.AddResult($Step,"Failed",("'" + $LabPath + "' is incomplete (missing " + ($Missing -join ", ") + "). Remove or rename it, and run this script again."))
                 return
             }
-            # Folder is complete; make sure only administrators can change it
+            # Folder is complete; make sure it was created by an administrator, then that only administrators can change it
             $this.EnsureLabAcl($Step,$LabPath)
             return
         }
@@ -845,9 +864,10 @@ Class OZOLabPrerequisites {
                 If ($Top.Count -ne 1 -Or $Top[0].PSIsContainer -eq $false) {
                     throw "the release archive doesn't hold exactly one top-level folder"
                 }
-                # Determine if the folder name is unexpected; GitHub names it after the repository, which was renamed once
-                If ($Top[0].Name -notmatch '^onezeroone-dev-OZO-(AD-)?Lab-[0-9a-f]{7,40}$') {
-                    $this.ozoLogger.Write(("The release archive's folder is named '" + $Top[0].Name + "', not onezeroone-dev-OZO-Lab-<commit>; continuing."),"Warning")
+                # Determine if the archive is from the expected commit; GitHub names the folder <owner>-<repository>-<short commit>
+                [String] $Refusal = [OZOLabPrerequisites]::TestReleaseCommit($Top[0].Name,[String]$this.Settings.LabReleaseCommit)
+                If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+                    throw $Refusal
                 }
                 # Create the staging folder for administrators only, and copy the release into it
                 $this.NewSecureDirectory($Staging)
@@ -868,6 +888,8 @@ Class OZOLabPrerequisites {
                 If ($Missing.Count -gt 0) {
                     throw ("the release is missing " + ($Missing -join ", "))
                 }
+                # Make Administrators the owner of everything copied, so a later run can tell this folder from one another account created
+                $this.SetAdministratorsOwner($Staging)
                 # Move the staging folder into place
                 Move-Item -LiteralPath $Staging -Destination $LabPath -Confirm:$false -ErrorAction Stop
                 $StagingCreated = $false
@@ -885,6 +907,23 @@ Class OZOLabPrerequisites {
             $this.AddResult($Step,"Declined",("Would download and extract the OZO Lab release to '" + $LabPath + "'."))
         }
     }
+    # METHODS: TestReleaseCommit static method
+    static [String] TestReleaseCommit([String]$FolderName,[String]$Expected) {
+        # Return why the release archive's folder doesn't match the pinned commit, or an empty string when it does
+        If ($Expected -notmatch '^[0-9a-fA-F]{7,40}$') {
+            return ("this copy of the script has no pinned OZO Lab release commit (-LabReleaseCommit is '" + $Expected + "'), so it can't check the release; use a released version of the script, or pass -LabReleaseCommit")
+        }
+        # Determine if the folder name carries a commit
+        If ($FolderName -notmatch '^onezeroone-dev-OZO-(AD-)?Lab-([0-9a-f]{7,40})$') {
+            return ("the release archive's folder is named '" + $FolderName + "', not onezeroone-dev-OZO-Lab-<commit>")
+        }
+        [String] $Actual = $Matches[2]
+        # Determine if one commit is a prefix of the other; GitHub uses a short commit, and the pin may be the full one
+        If ($Expected.ToLowerInvariant().StartsWith($Actual.ToLowerInvariant()) -eq $false -And $Actual.ToLowerInvariant().StartsWith($Expected.ToLowerInvariant()) -eq $false) {
+            return ("the release archive is from commit " + $Actual + ", not the pinned commit " + $Expected)
+        }
+        return ""
+    }
     # METHODS: GetMissingLabItems method
     Hidden [String[]] GetMissingLabItems([String]$Path) {
         # Return the folders the ISO customization needs that are missing
@@ -899,13 +938,26 @@ Class OZOLabPrerequisites {
     }
     # METHODS: EnsureLabAcl method
     Hidden [Void] EnsureLabAcl([String]$Step,[String]$LabPath) {
-        # Try to read the folder's access control list
+        [String] $Remove = " isn't owned by Administrators or SYSTEM, so another account may have created or changed it. Remove '" + $LabPath + "' and run this script again."
+        # Try to read the folder's owner and access control list
         Try {
             $Acl = Get-Acl -LiteralPath $LabPath -ErrorAction Stop
-            # Determine if only administrators and SYSTEM have access
+            # Determine if the folder isn't owned by Administrators or SYSTEM; this script sets that owner when it creates the folder, and a standard user can't
+            If ([OZOLabPrerequisites]::TestTrustedOwner($Acl) -eq $false) {
+                $this.AddResult($Step,"Failed",("Refusing to use '" + $LabPath + "': it" + $Remove))
+                return
+            }
+            # Determine if only administrators and SYSTEM have access; then nobody else can have created anything inside it
             If ([OZOLabPrerequisites]::TestAdminOnlyAcl($Acl) -eq $true) {
                 $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
                 return
+            }
+            # Other accounts could change the folder, so check that every item in it is owned by Administrators or SYSTEM before trusting it
+            ForEach ($Item in @(Get-ChildItem -LiteralPath $LabPath -Recurse -Force -ErrorAction Stop)) {
+                If ([OZOLabPrerequisites]::TestTrustedOwner((Get-Acl -LiteralPath $Item.FullName -ErrorAction Stop)) -eq $false) {
+                    $this.AddResult($Step,"Failed",("Refusing to use '" + $LabPath + "': '" + $Item.FullName + "'" + $Remove))
+                    return
+                }
             }
             # Determine if ShouldProcess confirms restricting the folder
             If ($this.Cmdlet.ShouldProcess($LabPath,"Restrict access to administrators")) {
@@ -935,11 +987,6 @@ Class OZOLabPrerequisites {
         # Iterate over the ISOs in name order
         ForEach ($Name in @($this.Settings.EvaluationISOs.Keys | Sort-Object)) {
             [String] $Target = Join-Path -Path $IsoDir -ChildPath $Name
-            # Determine if the ISO is already there
-            If ((Test-Path -LiteralPath $Target -PathType Leaf) -eq $true) {
-                $Present.Add($Name)
-                continue
-            }
             # Read the source: a URI, or a hashtable with Uri and Sha256
             $Source = $this.Settings.EvaluationISOs[$Name]
             [String] $Uri = ""
@@ -950,6 +997,19 @@ Class OZOLabPrerequisites {
                 $Sha256 = [String]$Source["Sha256"]
             } Else {
                 $Uri = [String]$Source
+            }
+            # Determine if the ISO is already there; check its hash when one is pinned, and never delete it
+            If ((Test-Path -LiteralPath $Target -PathType Leaf) -eq $true) {
+                If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
+                    $this.ozoLogger.Write(("Checking the SHA-256 hash of the existing " + $Name + "; this can take a minute."),"Information")
+                    [String] $Actual = (Get-FileHash -LiteralPath $Target -Algorithm SHA256 -ErrorAction Stop).Hash
+                    If ($Actual -ne $Sha256) {
+                        $Problems.Add(($Name + ": the existing file has the SHA-256 hash " + $Actual + ", not " + $Sha256 + "; it may be incomplete or a different build. Replace it, or delete it so this script downloads it again"))
+                        continue
+                    }
+                }
+                $Present.Add($Name)
+                continue
             }
             # Determine if the source has no URI
             If ([String]::IsNullOrEmpty($Uri) -eq $true) {
@@ -972,7 +1032,7 @@ Class OZOLabPrerequisites {
         }
         # Determine the outcome
         If ($Problems.Count -gt 0) {
-            $this.AddResult($Step,"Failed",("Unable to download " + ($Problems -join "; ") + ". Download the ISOs manually into '" + $IsoDir + "' with these names, or run this script again."))
+            $this.AddResult($Step,"Failed",("Problems with the evaluation ISOs: " + ($Problems -join "; ") + ". Put the right ISOs into '" + $IsoDir + "' with these names, or run this script again."))
         } ElseIf ($Declined -eq $true) {
             $this.AddResult($Step,"Declined",("Would download the evaluation ISOs into '" + $IsoDir + "'."))
         } ElseIf ($Downloaded.Count -gt 0) {
@@ -1332,6 +1392,21 @@ Class OZOLabPrerequisites {
         }
         return $Security
     }
+    # METHODS: TestTrustedOwner static method
+    static [Boolean] TestTrustedOwner([Object]$Acl) {
+        # Return true when the owner is Administrators or SYSTEM
+        return (@("S-1-5-32-544","S-1-5-18") -contains [String]$Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value)
+    }
+    # METHODS: SetAdministratorsOwner method
+    Hidden [Void] SetAdministratorsOwner([String]$Path) {
+        # Make Administrators the owner of a folder and everything in it; the elevated account's own files are otherwise owned by that account
+        $Administrators = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-32-544"
+        ForEach ($ItemPath in @(@($Path) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop | ForEach-Object { $_.FullName }))) {
+            $Acl = Get-Acl -LiteralPath $ItemPath -ErrorAction Stop
+            $Acl.SetOwner($Administrators)
+            Set-Acl -LiteralPath $ItemPath -AclObject $Acl -Confirm:$false -ErrorAction Stop
+        }
+    }
     # METHODS: TestAdminOnlyAcl static method
     static [Boolean] TestAdminOnlyAcl([Object]$Acl) {
         # Determine if inheritance is not blocked
@@ -1425,6 +1500,7 @@ If ($MyInvocation.InvocationName -ne ".") {
         LabPath            = $LabPath
         LabZipPath         = $LabZipPath
         LabReleaseUri      = $LabReleaseUri
+        LabReleaseCommit   = $LabReleaseCommit
         EvaluationISOs     = $EvaluationISOs
         CustomISOPaths     = $CustomISOPaths
         Member             = $Member

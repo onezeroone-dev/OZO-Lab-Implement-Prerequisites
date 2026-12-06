@@ -166,6 +166,7 @@ Function New-OZOTestEnvironment {
             WinAdkFileUri  = "https://adk.invalid/adksetup"
             LabPath        = Join-Path -Path $Root -ChildPath "ozo-lab"
             LabReleaseUri  = "https://api.invalid/repos/onezeroone-dev/OZO-Lab/releases/tags/v0.0.0"
+            LabReleaseCommit = "0123abcdef0123abcdef0123abcdef0123abcdef"
             EvaluationISOs = @{
                 "client-evaluation.iso" = "https://iso.invalid/client"
                 "server-evaluation.iso" = @{ Uri = "https://iso.invalid/server"; Sha256 = (Get-OZOTestContentHash -Content "https://iso.invalid/server") }
@@ -305,7 +306,9 @@ Function Add-OZOTestMock {
         Release             = [PSCustomObject]@{ zipball_url = "https://zip.invalid/zipball" }
         ArchiveFolders      = @("onezeroone-dev-OZO-Lab-0123abc")
         ArchiveIncomplete   = $false
-        Acl                 = $null
+        Acl                 = (New-OZOTestAdminOnlyAcl)
+        Owners              = @{}
+        LocalGroupSids      = [System.Collections.Generic.List[String]]::new()
         Logger              = (New-OZOTestLogger)
     }
     # Mock the OZO and OZOLogger functions
@@ -339,7 +342,16 @@ Function Add-OZOTestMock {
         [PSCustomObject]@{ Success = $global:OZOTestState.ServerSuccess; RestartNeeded = $global:OZOTestState.ServerRestartNeeded; ExitCode = "SuccessRestartRequired" }
     }
     # Mock the local group commands
-    Mock -CommandName Get-LocalGroup -MockWith { [PSCustomObject]@{ Name = "Hyper-V Administrators"; SID = "S-1-5-32-578" } }
+    # Get-LocalGroup knows the Hyper-V Administrators group and the local groups in LocalGroupSids; anything else isn't found
+    Mock -CommandName Get-LocalGroup -MockWith {
+        If ("$SID" -eq "S-1-5-32-578" -Or $Name -eq "Hyper-V Administrators") {
+            return [PSCustomObject]@{ Name = "Hyper-V Administrators"; SID = "S-1-5-32-578" }
+        }
+        If ($global:OZOTestState.LocalGroupSids -contains "$SID") {
+            return [PSCustomObject]@{ Name = "Some Local Group"; SID = "$SID" }
+        }
+        Write-Error -Message "Group was not found."
+    }
     Mock -CommandName Get-LocalGroupMember -RemoveParameterType Group -MockWith {
         # Determine if the Administrators group is listed by SID
         If ("$SID" -eq "S-1-5-32-544") {
@@ -401,7 +413,15 @@ Function Add-OZOTestMock {
     }
     # Mock the ACL commands; Set-Acl only records, so no test changes a real ACL
     Mock -CommandName Set-Acl -RemoveParameterType AclObject -MockWith { }
-    Mock -CommandName Get-Acl -MockWith { $global:OZOTestState.Acl }
+    # Get-Acl returns the fake access rules, with the owner from Owners (by full path) or Administrators by default
+    Mock -CommandName Get-Acl -MockWith {
+        $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+        $Security.SetSecurityDescriptorSddlForm($global:OZOTestState.Acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
+        [String] $Owner = "S-1-5-32-544"
+        If ($global:OZOTestState.Owners.ContainsKey([String]$LiteralPath)) { $Owner = $global:OZOTestState.Owners[[String]$LiteralPath] }
+        $Security.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Owner))
+        $Security
+    }
     # Mock the ADK installer checks and the installer
     Mock -CommandName Get-AuthenticodeSignature -MockWith {
         [PSCustomObject]@{ Status = $global:OZOTestState.SignatureStatus; SignerCertificate = [PSCustomObject]@{ Subject = $global:OZOTestState.SignerSubject; Issuer = $global:OZOTestState.SignerIssuer } }

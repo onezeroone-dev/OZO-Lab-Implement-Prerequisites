@@ -73,3 +73,25 @@ supersedes the old one, and note that in the old entry.
 
 - **Decision:** The first release is 1.0.0. It still pins the OZO-Lab release `v2.0.0` and requires OZO 1.8.0.
 - **Why:** The human's final version plan (global OVERVIEW.md, "Versions, final"): only the OZO-Lab release takes v2.0.0, as the signal for the whole lab; new software starts at 1.0.0 and updated software gets a minor bump.
+
+## D12: Trusting an existing C:\ozo-lab: owner anchor plus admin-only ACL (2026-12-05)
+
+- **Decision:**
+  - The staged release copy is given Administrators as owner throughout before it's moved into place.
+  - An existing lab folder is trusted only if its root is owned by Administrators or SYSTEM.
+  - If the root's ACL isn't admin-only, every item is checked, and the script refuses on any other owner before tightening the ACL.
+  - If the root is Administrators-owned and the ACL is admin-only, the tree is trusted without walking it, because only administrators could have written into it.
+- **Alternatives:** refuse on any child not owned by Administrators or SYSTEM. Rejected, because Pshelly verified that a folder created elevated is owned by the user's own SID (`C:\ozo-ad-lab` is owned by `ZA-XPS-8940\aliev`), so normal reruns and Customize-ISOs output would always fail.
+- **Why:** PaulBlart L2 (Low): a standard user could pre-create `C:\ozo-lab` with subfolders they own, which then feed the ISOs and the DISM mount. PaulBlart reviews the design in step 4.
+- **Revisit if:** the elevated per-file `SetOwner` fails on a real tree (untested; mocked).
+
+## D13: Pinned release commit, filled in at release (2026-12-05)
+
+- **Decision:** `-LabReleaseCommit` (Customization set) defaults to the placeholder `SET-AT-RELEASE`. A real `-Customization` run fails loudly until the release step replaces it with `git rev-parse v2.0.0^{commit}`, and updates the default assertion in `Tests/Unit/Script.Tests.ps1`. The extracted folder's commit must match, or LabResources fails.
+- **Why:** PaulBlart L3: tags can move, and GitHub doesn't guarantee zipballs are byte-stable, so the commit is the anchor. The human also turned on immutable releases for OZO-Lab (OZO-Lab D8).
+
+## D14: Account types for -Member: a known gap (2026-12-05)
+
+- **Decision:** Besides the `S-1-5-21-`/`S-1-12-1-` prefixes and RIDs 513 and 515, the script refuses RIDs 501 (Guest) and 514 (Domain Guests), and local groups. Domain and Entra groups can't be detected without a directory bind, so they aren't refused. The help says exactly that and tells operators not to pass a group.
+- **Why:** PaulBlart's D7 Low. .NET gives no LSA `SID_NAME_USE`. The operator is an elevated admin, so this guards against mistakes, not attacks.
+- **Revisit if:** a cheap, reliable account-type check turns up.
