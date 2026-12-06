@@ -24,7 +24,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 Goal: one Gallery script with `-Customization` and `-Installation` modes, replacing both earlier scripts (D2-D5). M4 (tests) is now part of M6. Release order: `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`.
 
 - [x] **M5: Seed and phase 1 reviews.** Seeded 2026-12-05; findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
-- [~] **M6: Merged script and Pester suite** (Pshelly). Built 2026-12-05: 201/201 on 7.6.10 and 5.1, PSSA 0. Left: the `v2.0.0` tag pin, and D7's account parameter.
-- [ ] **M7: Docs and licensing** (Commela, Lawra).
+- [x] **M6: Merged script and Pester suite** (Pshelly). Done 2026-12-05 after the -Member, Server-host and review-fix rounds: 291/291 on 7, 5.1 and 7 `-NonInteractive`; PSSA 0. History: Built 2026-12-05: 201/201 on 7.6.10 and 5.1, PSSA 0. Left: the `v2.0.0` tag pin, and D7's account parameter.
+- [ ] **M7: Docs and licensing** (Commela, Lawra). PaulBlart's security review is done (2026-12-05); he confirms the D12 design alongside.
 - [ ] **M8: Contesta audit**, then a real run on a host.
 - [ ] **M9: Release 1.0.0** (D11), per the OZO Lab release order.

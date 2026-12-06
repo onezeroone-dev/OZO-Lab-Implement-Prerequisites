@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 3a and review fixes)
+
+- Agents: consultant, Pshelly, Dinny, Linny, PaulBlart
+- `-Member` with desktop-account detection (D7, designed with Dinny), Windows Server hosts (D10, after Linny found `Microsoft-Hyper-V-All` absent on Server), the `-NonInteractive` checks, version 1.0.0 (D11).
+- PaulBlart's review fixes: owner-anchored lab folder (D12), pinned release commit (D13), hashing existing ISOs, account-type limits (D14), a risk sentence in the prompt. 291/291.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 1)
 
 - Agents: consultant, Pshelly, PaulBlart, Linny

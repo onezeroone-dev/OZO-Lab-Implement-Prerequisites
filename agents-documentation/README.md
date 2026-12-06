@@ -37,6 +37,6 @@ list, so keep it accurate and don't remove past contributors.
 - Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05)
 - PaulBlart: security review (M1 ADK check, L1-L5) (2026-12-05)
 - Linny: Hyper-V host networking and address-plan review (2026-12-05)
-- Dinny: operator-experience review of the prerequisites flow (2026-12-05)
+- Dinny: operator-experience review of the prerequisites flow; -Member design (2026-12-05)
 - Commela: documentation and comment review (2026-12-05)
 - Lawra: licensing, Microsoft media and ADK terms review (2026-12-05)
