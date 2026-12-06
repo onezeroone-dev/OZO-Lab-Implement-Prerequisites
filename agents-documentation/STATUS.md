@@ -3,81 +3,64 @@
 Last handoff: 2026-12-05
 
 Part of the OZO Lab rework (decisions and release order:
-`~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`). This repo
-holds `ozo-lab-implement-prerequisites.ps1` **1.0.0**. It replaces both
-earlier prerequisites scripts, with mutually exclusive `-Customization` and
+`~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
+next steps: that folder's `STATUS.md`). This repo holds
+`ozo-lab-implement-prerequisites.ps1` **1.0.0**, which replaces both earlier
+prerequisites scripts with mutually exclusive `-Customization` and
 `-Installation` modes (D2-D5).
 
-Built and reviewed on 2026-12-05:
-- the restart flow (D6);
-- the Hyper-V Administrators default with `-Member` and desktop-account
-  detection (D7, D14);
-- the checked ADK download (D8);
-- Windows Server host support, untested (D10);
-- the secure temporary folder and owner-anchored lab folder (D12);
-- the pinned OZO-Lab release `v2.0.0` and release commit (D13);
-- hashed ISO downloads, and hashing of existing ISOs.
+Phase 2 step 4 (documentation, licensing, security follow-ups) is done here:
+- **PaulBlart** confirmed D12 with changes, and Pshelly built them: A (the
+  move fails if the lab folder appeared during the download), B (the human
+  chose to refuse a loose folder, never tighten it), C (reparse points), D
+  (folders created with their ACL), F (Live tests). PaulBlart re-checked:
+  **L2 is closed.** His new M-new became D15, and R1 is accepted (D16).
+- **Pshelly** also: a final Catch in `Run()`, the download rename, a locked
+  ISO, the canonical write-up URLs (now `ozo-lab-part-*`).
+- **Commela:** README (two-role style), CHANGELOG 1.0.0, help, comments,
+  Acknowledgements.
+- **Lawra:** licence and terms wording, ADK terms, SECURITY.md (PaulBlart's
+  accepted risks merged in). The human's choices: same-organisation ISO
+  hand-over, the email stays, private vulnerability reporting is on.
 
-**Tests:** `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`, and the same
-with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`. 291/291,
-exit 0, on 7, 5.1 and 7 with `-NonInteractive` (2026-12-05). PSSA
-(`Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1`)
-gives 0 findings. Contesta hasn't audited the suite yet.
+**Tests:** 308/308 on pwsh 7, Windows PowerShell 5.1 and pwsh 7
+`-NonInteractive`, exit 0 (2026-12-05); PSSA 0. Commands in
+[KNOWLEDGE.md](KNOWLEDGE.md). Contesta hasn't audited the suite yet.
 
 ## Blocker
 
-None. By design, every real `-Customization` run fails at LabResources until
-the release commit is filled in (step 5).
+None.
 
 ## Next steps
 
-1. **Commela:** README (in D5's two-role style: each role can start at its
-   own part), CHANGELOG 1.0.0 ("replaces ozo-ad-lab-implement-customization-prerequisites
-   and -installation-prerequisites"), help prose and Acknowledgements. Cover:
-   - a "Restarts" section: exit codes 0, 3010 and 1, and the printed rerun
-     command;
-   - the Hyper-V Administrators risk. Start from Dinny's revised wording in
-     the global OVERVIEW.md, under the L5 decision, plus PaulBlart's tweak
-     after "asks whether to add your everyday account instead": "(answer N
-     if you keep a separate administrator account on purpose)";
-   - `-Member` / `-Account`: the prompt's outcomes (Y, N, `-WhatIf`,
-     `-NonInteractive`), the account rules (D14: don't pass a group), Entra
-     accounts expected to work but untested, and the removal command;
-   - Windows Server hosts: supported, untested, reports welcome;
-   - `-NonInteractive`: no prompts, the elevated account is added, no
-     restart is offered;
-   - ADK: it's installed silently, which means accepting Microsoft's terms;
-     the script checks the signature and product name;
-   - `C:\ozo-lab`: admin-only, and the owner rule (D12);
-   - `-WinAdkPath` and `-LabZipPath` default to a secure temp folder;
-   - `-LabReleaseCommit` and the hashing of existing ISOs, about a minute
-     per run.
-2. **Lawra:** `.COPYRIGHT` and `.NOTES` wording, ADK and Microsoft
-   evaluation-media terms, SECURITY.md.
-3. **PaulBlart** (read-only, can run alongside step 1): confirm the L2
-   design in D12. It's an owner anchor plus an admin-only ACL instead of
-   refusing on any child; an elevated user owns what they create.
-4. **Contesta:** audit and official run, including under `-NonInteractive`.
-5. **At release:** after the OZO-Lab `v2.0.0` tag exists, replace the
-   `SET-AT-RELEASE` default of `-LabReleaseCommit` (`# RELEASE STEP:`
-   comment, near `:135`) with `git rev-parse v2.0.0^{commit}`. Update its
-   assertion in `Tests/Unit/Script.Tests.ps1` and rerun.
-6. **Rebuild day:**
-   - check the evaluation ISO SHA-256 pins against fresh downloads (they
-     were computed from local copies);
-   - run `Tests\Live` elevated once;
-   - do a real run on `ZA-XPS-8940`, which has OZO 1.8.0;
-   - on the lab client, a standard domain user elevating with domain-admin
-     credentials should see the `-Member` prompt.
+1. **Contesta:** audit and official run of the unit suite on all three
+   runs. Also ask her to look at the "fails on the old code" tests from
+   2026-12-05 (Pshelly proved them against scratchpad copies). Run her only
+   when no other agent is editing this repo.
+2. **At release (global OVERVIEW.md, step 2a):** after the OZO-Lab `v2.0.0`
+   tag exists, replace the `SET-AT-RELEASE` default of `-LabReleaseCommit`
+   (`ozo-lab-implement-prerequisites.ps1:135-136`) with
+   `git rev-parse v2.0.0^{commit}`, update its assertion in
+   `Tests/Unit/Script.Tests.ps1`, and rerun. Set the CHANGELOG date (the
+   `2026-Dec-05` rows are placeholders).
+3. **The elevated Live run** (`Tests\Live`, 11 tests; the human, on rebuild
+   day or sooner). If `:72` passes, the new folder's owner is Administrators:
+   have Pshelly drop `CurrentUserSid` from the post-check (`:1720`). If it
+   fails, Pshelly adds `SetOwner(Administrators)` right after creation.
+4. **Rebuild day:**
+   - check the evaluation ISO SHA-256 pins against fresh downloads;
+   - do a real run on `ZA-XPS-8940`;
+   - on the lab client, a standard domain user who elevates with
+     domain-admin credentials should see the `-Member` prompt.
 
 ## Done but unverified
 
-- Nothing has run for real:
-  - the elevated `Set-Acl` and per-file `SetOwner`;
-  - a real ADK install through the check;
-  - real switch, address and NAT creation;
-  - the Server path (no Server host);
-  - Entra and Microsoft-account lookups (no tenant).
+- Nothing has run for real: the Live set (ownership at creation,
+  `SetAdministratorsOwner`, real junctions), a real ADK install through the
+  check, switch, address and NAT creation, the Server path (no Server host),
+  and Entra and Microsoft-account lookups (no tenant).
+- That a DISM mount left under `Mount` holds junctions (why `Mount` isn't
+  searched).
 
 ## Open questions
 

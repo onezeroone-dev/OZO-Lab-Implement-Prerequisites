@@ -1,5 +1,7 @@
 # OZO AD Lab Implement Customization Prerequisites: onboarding plan (variant 1)
 
+> **Superseded (2026-12-05).** This draft was written for `ozo-ad-lab-implement-customization-prerequisites` and never approved. This repo was seeded from that one and now holds the merged `ozo-lab-implement-prerequisites` script (PLAN.md, "Merge into OZO Lab Implement Prerequisites"). Sections (a) and (b) were done through the phase 1 reviews, (c) is now M7, and (d) became the Pester suite in M6. The file was renamed to match the repo. The text below is kept as written, for history: it uses the old names and line numbers and is out of date.
+
 Author: Pshelly, 2026-12-04. Status: draft, awaiting the human's review.
 
 ## Context

@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 4)
+
+- Agents: consultant, Pshelly, Commela, Lawra, PaulBlart
+- PaulBlart confirmed D12 with changes (A, B, C, D, F); the human chose option 1 for B (refuse, never tighten). Pshelly built them, plus a final Catch in `Run()`, the download rename, the locked-ISO step and new URLs. PaulBlart re-checked: L2 closed; M-new became D15 (work in temp, copy out); R1 accepted (D16).
+- Commela wrote the README, CHANGELOG, help and comments; Lawra the licence and terms wording and SECURITY.md. 308/308 on 7, 5.1 and 7 -NonInteractive.
+- The consultant marked the onboarding plan superseded and renamed it to match the repo.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 3a and review fixes)
 
 - Agents: consultant, Pshelly, Dinny, Linny, PaulBlart

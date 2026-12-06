@@ -84,6 +84,7 @@ supersedes the old one, and note that in the old entry.
 - **Alternatives:** refuse on any child not owned by Administrators or SYSTEM. Rejected, because Pshelly verified that a folder created elevated is owned by the user's own SID (`C:\ozo-ad-lab` is owned by `ZA-XPS-8940\aliev`), so normal reruns and Customize-ISOs output would always fail.
 - **Why:** PaulBlart L2 (Low): a standard user could pre-create `C:\ozo-lab` with subfolders they own, which then feed the ISOs and the DISM mount. PaulBlart reviews the design in step 4.
 - **Revisit if:** the elevated per-file `SetOwner` fails on a real tree (untested; mocked).
+- **Amended (the human, 2026-12-05, after PaulBlart's step 4 check):** if an existing root isn't admin-only, the script refuses and asks the operator to remove the folder, instead of walking the tree and tightening the ACL. That's PaulBlart's option 1. It closes the gap between the walk and `Set-Acl`, and the case where a user edited an admin-owned file in place. The script never makes a loose admin-owned root itself, so this only affects folders someone else made. PaulBlart's other findings go to Pshelly with it: (A, required) the move from staging to `$LabPath` must fail if `$LabPath` appeared during the download, because `Move-Item` nests inside an existing folder; (C) refuse reparse points; (D) create the staging folder with its ACL in one step; (F) a `Tests/Live` test of `SetAdministratorsOwner`, a real user-owned child and a junction. Not yet built.
 
 ## D13: Pinned release commit, filled in at release (2026-12-05)
 
@@ -95,3 +96,17 @@ supersedes the old one, and note that in the old entry.
 - **Decision:** Besides the `S-1-5-21-`/`S-1-12-1-` prefixes and RIDs 513 and 515, the script refuses RIDs 501 (Guest) and 514 (Domain Guests), and local groups. Domain and Entra groups can't be detected without a directory bind, so they aren't refused. The help says exactly that and tells operators not to pass a group.
 - **Why:** PaulBlart's D7 Low. .NET gives no LSA `SID_NAME_USE`. The operator is an elevated admin, so this guards against mistakes, not attacks.
 - **Revisit if:** a cheap, reliable account-type check turns up.
+
+## D15: Paths the operator passes are never used in place (2026-12-05)
+
+- **Decision:** `-WinAdkPath` and `-LabZipPath` keep working, but the script always downloads, verifies, runs and expands inside its admin-only temp folder. If the operator gave a path, the file is copied there afterwards for them to keep and is never read back.
+- **Alternatives:** refuse a path whose folder isn't admin-only (simpler, but a run that worked before could stop); accept the risk and document it.
+- **Why:** PaulBlart's step 4 re-check found M-new (Medium, CWE-367/CWE-59): with a path in a folder ordinary users can change, such as `C:\` or an admin-made `C:\Temp`, a standard user could swap `adksetup.exe` between the signature check and its elevated run, or swap the release zip before it's expanded into `C:\ozo-lab`. It's older than this rework and separate from L2. Working in temp and copying out closes it while keeping the parameters and where the file ends up, so callers keep working.
+- **Status:** assigned to Pshelly, with a test that fails on the current code.
+
+## D16: R1 accepted, a narrow race in the lab-folder checks (2026-12-05)
+
+- **Decision:** The human accepts R1 (Low). No fix.
+- **Risk:** a standard user who pre-creates `C:\ozo-lab` could swap it for a junction between the reparse-point check and the owner and ACL checks, then swap it back. That takes two swaps in a window of milliseconds, a suitable admin-owned, admin-only target that may not exist by default, and an attacker who is already a local user.
+- **Alternative:** hold one Windows handle (`CreateFile` with `FILE_FLAG_OPEN_REPARSE_POINT`, no delete sharing) across all the checks, through P/Invoke. Rejected: that code would cost more in maintenance and review than the risk is worth for a lab tool.
+- **Revisit if:** the script moves to a compiled module, or a simpler way to hold the folder becomes available.

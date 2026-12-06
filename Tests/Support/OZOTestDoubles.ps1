@@ -97,6 +97,13 @@ Function New-OZOScriptUnderTest {
         throw "The script no longer reads the command line as the tests expect; update New-OZOScriptUnderTest."
     }
     $SourceText = $SourceText.Replace($Probe, '[OZOLabPrerequisites]::TestNonInteractive($global:OZOTestState.CommandLineArgs)')
+    # Record the ACL that each new folder is created with, and create it with one the unelevated test account can use; an unelevated account can neither own a folder as Administrators nor write into an admin-only one, and the real creation method still runs
+    $Create = '[OZOLabPrerequisites]::NewDirectoryWithSecurity($Path,[OZOLabPrerequisites]::NewAdminOnlySecurity())'
+    # Determine if the call to replace is missing
+    If ($SourceText.IndexOf($Create) -lt 0) {
+        throw "The script no longer creates its folders as the tests expect; update New-OZOScriptUnderTest."
+    }
+    $SourceText = $SourceText.Replace($Create, '[OZOLabPrerequisites]::NewDirectoryWithSecurity($Path,(Get-OZOTestDirectorySecurity -Path $Path -Requested ([OZOLabPrerequisites]::NewAdminOnlySecurity())))')
     # Write the copy, keeping the file name
     $Folder = Join-Path -Path $TestDrive -ChildPath "ScriptUnderTest"
     $null = New-Item -ItemType Directory -Path $Folder -Force
@@ -308,6 +315,7 @@ Function Add-OZOTestMock {
         ArchiveIncomplete   = $false
         Acl                 = (New-OZOTestAdminOnlyAcl)
         Owners              = @{}
+        NewDirectories      = [System.Collections.Generic.List[PSCustomObject]]::new()
         LocalGroupSids      = [System.Collections.Generic.List[String]]::new()
         Logger              = (New-OZOTestLogger)
     }
@@ -461,6 +469,46 @@ Function New-OZOTestAdminOnlyAcl {
     ForEach ($Sid in @("S-1-5-32-544", "S-1-5-18")) {
         $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
     }
+    return $Security
+}
+
+# Get-OZOTestDirectorySecurity function
+Function Get-OZOTestDirectorySecurity {
+    <#
+        .SYNOPSIS
+        Records the ACL the script asked to create a folder with, and returns one that the unelevated test account can own and use.
+        .DESCRIPTION
+        New-OZOScriptUnderTest puts this function between the script's NewAdminOnlySecurity and NewDirectoryWithSecurity calls. It adds the path, the requested owner and whether the requested ACL is protected and names only Administrators and SYSTEM to NewDirectories in the fake host. It returns a protected ACL owned by, and giving full control to, the account running the tests.
+        .PARAMETER Path
+        Specifies the folder being created.
+        .PARAMETER Requested
+        Specifies the ACL the script asked for.
+        .EXAMPLE
+        Get-OZOTestDirectorySecurity -Path $Path -Requested $Security
+        Records the request and returns the test account's ACL.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([System.Security.AccessControl.DirectorySecurity])]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Path,
+        [Parameter(Mandatory = $true)][System.Security.AccessControl.DirectorySecurity]$Requested
+    )
+    # Record the request
+    $Identities = @($Requested.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+    $global:OZOTestState.NewDirectories.Add([PSCustomObject]@{
+        Path      = $Path
+        Owner     = $Requested.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        AdminOnly = ($Requested.AreAccessRulesProtected -eq $true -and ($Identities -join ",") -eq "S-1-5-18,S-1-5-32-544")
+    })
+    # Build the test account's ACL
+    $User = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+    $Security.SetOwner($User)
+    $Security.SetAccessRuleProtection($true, $false)
+    $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $User, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
+    # Return it
     return $Security
 }
 

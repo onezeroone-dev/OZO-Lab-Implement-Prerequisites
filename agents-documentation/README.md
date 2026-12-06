@@ -1,6 +1,6 @@
 # Agent documentation: OZO Lab Implement Prerequisites
 
-A single interactive PowerShell script to be published to the PowerShell Gallery as `ozo-lab-implement-prerequisites`. It prepares a Windows Hyper-V host for the OZO Lab. `-Installation` enables Hyper-V, adds the user to Hyper-V Administrators, creates (or finds) the lab switch and NAT, and checks the custom ISOs are present. `-Customization` does the shared steps, then installs the Windows ADK Deployment Tools, downloads and extracts the lab release to `C:\ozo-lab`, and downloads the Windows evaluation ISOs. It replaces `OZO-AD-Lab-Implement-Customization-Prerequisites` and `OZO-AD-Lab-Implement-Installation-Prerequisites` (decided 2026-12-05, D2-D5). Its history was seeded from the customization repo on 2026-12-05, so the script is still `ozo-ad-lab-implement-customization-prerequisites.ps1` until phase 2 renames it.
+A single interactive PowerShell script to be published to the PowerShell Gallery as `ozo-lab-implement-prerequisites`. It prepares a Windows Hyper-V host for the OZO Lab. `-Installation` enables Hyper-V, adds the user to Hyper-V Administrators, creates (or finds) the lab switch and NAT, and checks the custom ISOs are present. `-Customization` does the shared steps, then installs the Windows ADK Deployment Tools, downloads and extracts the lab release to `C:\ozo-lab`, and downloads the Windows evaluation ISOs. It replaces `OZO-AD-Lab-Implement-Customization-Prerequisites` and `OZO-AD-Lab-Implement-Installation-Prerequisites` (decided 2026-12-05, D2-D5). Its history was seeded from the customization repo on 2026-12-05.
 
 These files carry project state between sessions. They're written for an
 agent, but they're readable by the operator. They're maintained by the
@@ -21,9 +21,10 @@ Approved plans are kept in [plans/](plans/), named
 ## Other project docs
 
 - [../README.md](../README.md): user-facing description, parameters and usage.
-- [../CHANGELOG.md](../CHANGELOG.md): release history (current version 1.1.0).
-- [../ozo-ad-lab-implement-customization-prerequisites.ps1](../ozo-ad-lab-implement-customization-prerequisites.ps1): the script, with comment-based help and `PSScriptInfo`.
-- Sibling repos in the same family (all in `~/Git/Orchestrator/`): OZO-AD-Lab (the release this script downloads), OZO-AD-Lab-Customize-ISOs (the next step), OZO-AD-Lab-Implement-Installation-Prerequisites, OZO-AD-Lab-Create-VMs, OZO-AD-Lab-Install-VMs.
+- [../CHANGELOG.md](../CHANGELOG.md): release history (1.0.0, the first release under this name).
+- [../SECURITY.md](../SECURITY.md): how to report a vulnerability, and the accepted risks.
+- [../ozo-lab-implement-prerequisites.ps1](../ozo-lab-implement-prerequisites.ps1): the script, with comment-based help and `PSScriptInfo`.
+- Sibling repos (all in `~/Git/Orchestrator/`): OZO-Lab (the release this script downloads), OZO-AD-Lab-Customize-ISOs (the next step after `-Customization`), OZO-Lab-Create-VMs (the next step after `-Installation`).
 - Lab notes shared across projects: `~/Git/Orchestrator/claude/labs/ozo-ad-lab.md`.
 - OZO Lab global project, decisions and release order: `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; phase 1 review findings: `REWORK-PHASE1-REVIEW.md` in the same folder.
 
@@ -35,8 +36,8 @@ list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
 - Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05)
-- PaulBlart: security review (M1 ADK check, L1-L5) (2026-12-05)
+- PaulBlart: security review (M1 ADK check, L1-L5); D12 confirmation and re-check, M-new, R1 (2026-12-05)
 - Linny: Hyper-V host networking and address-plan review (2026-12-05)
 - Dinny: operator-experience review of the prerequisites flow; -Member design (2026-12-05)
-- Commela: documentation and comment review (2026-12-05)
-- Lawra: licensing, Microsoft media and ADK terms review (2026-12-05)
+- Commela: documentation and comment review; README, CHANGELOG, help and comments for 1.0.0 (2026-12-05)
+- Lawra: licensing, Microsoft media and ADK terms review; licence and terms wording, SECURITY.md (2026-12-05)
