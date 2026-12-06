@@ -5,8 +5,9 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 
 ## Environment and commands
 
-- **No automated test suite exists.** No `tests/` folder and no Pester file. **Verified** (2026-12-04, repo listing).
-- Lint: `Invoke-ScriptAnalyzer -Path .\ozo-ad-lab-implement-customization-prerequisites.ps1`. On 2026-12-04: 3 Information-level `PSAvoidTrailingWhitespace`, nothing at Warning or Error. **Verified** (PSScriptAnalyzer 1.25.0, PowerShell 7.6.10). PSScriptAnalyzer inspects little inside class methods, so this is weak evidence. **Inferred**.
+- **Unit tests** (unelevated), from the repo root: `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1` and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`. **Verified** 2026-12-05: 201/201 on PowerShell 7.6.10 and 5.1, exit 0 (Pshelly, rerun by the consultant). The tests strip `#Requires` and mock every OZO function, so they run without OZO 1.8.0. Contesta hasn't audited them yet.
+- **Live tests** (opt-in, never run yet): `Tests\Live\Live.Tests.ps1`, elevated; covers the admin-only ACL and the signature check on the real ADK and WDK installers.
+- Lint: `Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1`: 0 findings, Information included. **Verified** 2026-12-05 (Pshelly, PSScriptAnalyzer 1.25.0).
 - The script parses without errors. **Verified** (2026-12-04, PowerShell parser).
 - Local tooling: Pester 6.2.0, PSScriptAnalyzer 1.25.0, OZO 1.7.0, OZOLogger 1.1.0. **Verified** (2026-12-04).
 - A real run downloads several GB, installs the ADK, enables Hyper-V and creates `C:\ozo-ad-lab`. Never run it on the workstation as a test. **Inferred** from the code.
@@ -15,7 +16,8 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 
 - Version 1.1.0 (`PSScriptInfo` and CHANGELOG agree). `#Requires -Modules @{ModuleName="OZO"; ModuleVersion="1.7.0"},OZOLogger -RunAsAdministrator`; no `#Requires -Version`. **Verified**.
 - All logic runs in the `Main` class constructor; the last line is `[Main]::new(...) | Out-Null`. Order: validate environment, enable feature, offer restart, add user to group, create switch and NAT, install ADK, download and extract the OZO-AD-Lab release, download ISOs. **Verified**.
-- Download sources (defaults): ADK `https://go.microsoft.com/fwlink/?linkid=2128854` to `%USERPROFILE%\Downloads\adksetup.exe`; lab release via the GitHub API `releases/latest` `zipball_url` to `%USERPROFILE%\Downloads\ozo-ad-lab-latest.zip`, extracted to `%TEMP%` then moved to `C:\ozo-ad-lab`; ISOs from `software-static.download.prss.microsoft.com` to `C:\ozo-ad-lab\ISO\microsoft-windows-{client,server}-evaluation.iso`. **Verified** (lines 67-80, 264, 294-300, 318-325).
+- **ADK link:** `go.microsoft.com/fwlink/?linkid=2128854` (the old default) now serves the WDK (`wdksetup.exe`, ProductName "Windows Driver Kit - Windows 10.0.19041.685"). `linkid=2289980` serves ADK 10.1.26100.9457: `adksetup.exe`, signature Valid, CN/O=Microsoft Corporation, issuer "Microsoft Windows Code Signing PCA 2024", ProductName "Windows Assessment and Deployment Kit". **Verified** 2026-12-05 by Pshelly on real downloads. The script checks all three before running the installer.
+- 1.0.0 download handling: everything goes to a fresh admin-only `%TEMP%\ozo-lab-<guid>` (removed in `finally`), as `.partial` files that are hash-checked then renamed; the lab release is pinned by tag (`LabReleaseUri`, `ozo-lab-implement-prerequisites.ps1:124`) and staged beside `C:\ozo-lab` before the move; evaluation ISO defaults carry SHA-256 pins computed from the copies in `C:\ozo-ad-lab\ISO` on `ZA-XPS-8940` (sizes match the URLs' Content-Length), not from a Microsoft-published hash. **Inferred** from Pshelly's report; not run for real.
 - `ValidateEnvironment` deletes everything in `%TEMP%` matching `onezeroone-dev-OZO-AD-Lab*` (line 145). **Verified**.
 - On success it logs a pointer to the next step; on partial failure it logs nothing summarising (lines 118-121), and it has no "Process starting/complete" messages unlike its siblings. **Verified**.
 - `InstallFeature`, `RestartRequired`, `ManageLocalGroup` and `CreateVMSwitch` are near-copies of those in OZO-AD-Lab-Implement-Installation-Prerequisites. **Verified**.

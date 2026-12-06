@@ -1,0 +1,1021 @@
+BeforeAll {
+    # Load the test doubles and write the script copy that runs unelevated
+    . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\OZOTestDoubles.ps1")
+    $script:ScriptUnderTest = New-OZOScriptUnderTest
+    # Make every unmocked state-changing command throw, then check that the specific mocks reach the class methods
+    Add-OZOTestFailClosedMock
+    Add-OZOTestMock
+    Assert-OZOTestMockReach -Path $script:ScriptUnderTest
+    Restore-OZOTestEnvironmentVariable
+    # Invoke-Run function; runs the script with parameters and returns the results and exit code
+    Function Invoke-Run {
+        Param ([Hashtable]$Parameters)
+        Invoke-OZOScriptUnderTest -Path $script:ScriptUnderTest -Parameters $Parameters
+    }
+    # Get-Step function; returns the result of one step
+    Function Get-Step {
+        Param ($Run, [String]$Step)
+        $Run.Results | Where-Object { $_.Step -eq $Step }
+    }
+}
+
+AfterAll {
+    # Remove the global fake host
+    Remove-OZOTestState
+}
+
+Describe "ozo-lab-implement-prerequisites" {
+    BeforeEach {
+        Add-OZOTestMock
+    }
+    AfterEach {
+        Restore-OZOTestEnvironmentVariable
+    }
+
+    Describe "Results and step order" {
+        It "runs the customization steps in order on a fresh host and exits with 0" {
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Customization)
+            $Run.Steps | Should -Be @("Environment", "Feature", "LocalGroup", "ADK", "LabResources", "EvaluationISOs", "Network", "Summary")
+            (Get-Step $Run "Summary").Status | Should -Be "Satisfied"
+            $Run.ExitCode | Should -Be 0
+            Get-OZOTestLogMessage -Level Error | Should -BeNullOrEmpty
+        }
+        It "runs the installation steps in order and exits with 0" {
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            $Run.Steps | Should -Be @("Environment", "Feature", "LocalGroup", "CustomISOs", "Network", "Summary")
+            $Run.ExitCode | Should -Be 0
+        }
+        It "writes OZOLabPrerequisiteResult objects with Step, Status and Message in that order" {
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            $Run.Results[0].PSObject.TypeNames[0] | Should -Be "OZOLabPrerequisiteResult"
+            @($Run.Results[0].PSObject.Properties.Name) | Should -Be @("Step", "Status", "Message")
+        }
+        It "never calls a customization command in installation mode" {
+            $null = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            ForEach ($Command in @("Invoke-WebRequest", "Invoke-RestMethod", "Start-Process", "Expand-Archive", "Get-AuthenticodeSignature")) {
+                Should -Invoke -CommandName $Command -Times 0 -Exactly
+            }
+        }
+        It "points each mode to its own next step" -ForEach @(
+            @{ Mode = "Customization"; Pattern = "ozo-ad-lab-customize-isos" }
+            @{ Mode = "Installation"; Pattern = "ozo-lab-create-vms -AD" }
+        ) {
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode $Mode)
+            (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape($Pattern))
+        }
+        It "is idempotent: a second customization run changes nothing and exits with 0" {
+            $Parameters = New-OZOTestEnvironment -Mode Customization
+            (Get-OZOTestState).Acl = (New-OZOTestAdminOnlyAcl)
+            $First = Invoke-Run -Parameters $Parameters
+            $First.ExitCode | Should -Be 0
+            $Second = Invoke-Run -Parameters $Parameters
+            $Second.ExitCode | Should -Be 0
+            @($Second.Results | Where-Object { $_.Status -ne "Satisfied" }).Count | Should -Be 0
+            # One ADK installer, one release archive and two ISOs
+            Should -Invoke -CommandName Invoke-WebRequest -Times 4 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 1 -Exactly
+        }
+    }
+
+    Describe "Environment" {
+        It "stops with exit code 1 in a session that isn't interactive" {
+            (Get-OZOTestState).Interactive = $false
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Customization)
+            $Run.Steps | Should -Be @("Environment", "Summary")
+            (Get-Step $Run "Environment").Status | Should -Be "Failed"
+            $Run.ExitCode | Should -Be 1
+            Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+        }
+    }
+
+    Describe "Hyper-V feature state" {
+        It "handles <State> (enable restart needed: <RestartNeeded>) as <Expected>" -ForEach @(
+            @{ State = "Enabled"; RestartNeeded = $true; Expected = "Satisfied"; Enables = 0; ExitCode = 0; Network = "Satisfied" }
+            @{ State = "Disabled"; RestartNeeded = $true; Expected = "RestartRequired"; Enables = 1; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "Disabled"; RestartNeeded = $false; Expected = "Changed"; Enables = 1; ExitCode = 0; Network = "Satisfied" }
+            @{ State = "DisabledWithPayloadRemoved"; RestartNeeded = $true; Expected = "RestartRequired"; Enables = 1; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "EnablePending"; RestartNeeded = $true; Expected = "RestartRequired"; Enables = 0; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "DisablePending"; RestartNeeded = $true; Expected = "Failed"; Enables = 0; ExitCode = 1; Network = "Skipped" }
+            @{ State = "PartiallyInstalled"; RestartNeeded = $true; Expected = "RestartRequired"; Enables = 1; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "Superseded"; RestartNeeded = $true; Expected = "Failed"; Enables = 0; ExitCode = 1; Network = "Skipped" }
+        ) {
+            (Get-OZOTestState).FeatureState = $State
+            (Get-OZOTestState).EnableRestartNeeded = $RestartNeeded
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Feature").Status | Should -Be $Expected
+            (Get-Step $Run "Network").Status | Should -Be $Network
+            $Run.ExitCode | Should -Be $ExitCode
+            Should -Invoke -CommandName Enable-WindowsOptionalFeature -Times $Enables -Exactly
+        }
+        It "enables the feature with -All and -NoRestart" {
+            (Get-OZOTestState).FeatureState = "Disabled"
+            $null = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            Should -Invoke -CommandName Enable-WindowsOptionalFeature -Times 1 -Exactly -ParameterFilter { $Online.IsPresent -and $All.IsPresent -and $NoRestart.IsPresent -and $FeatureName -eq "Microsoft-Hyper-V-All" }
+        }
+        It "regression: reports all satisfied when Hyper-V is Enabled and RestartRequired reads Possible (old scripts warned on every run)" {
+            (Get-OZOTestState).FeatureState = "Enabled"
+            (Get-OZOTestState).FeatureRestartField = "Possible"
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Summary").Status | Should -Be "Satisfied"
+            (Get-Step $Run "Network").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 0
+        }
+        It "fails without a strict-mode error when the feature doesn't exist on this edition" {
+            (Get-OZOTestState).FeatureMissing = $true
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Feature").Status | Should -Be "Failed"
+            (Get-Step $Run "Feature").Message | Should -Be "The Microsoft-Hyper-V-All feature wasn't found on this edition of Windows. Hyper-V needs Windows 10 or 11 Pro, Enterprise or Education, or Windows Server."
+            (Get-Step $Run "Network").Status | Should -Be "Skipped"
+            Should -Invoke -CommandName Enable-WindowsOptionalFeature -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails when the feature can't be read" {
+            Mock -CommandName Get-WindowsOptionalFeature -MockWith { Write-Error -Message "Injected feature failure" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Feature").Message | Should -Match "Injected feature failure"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "tells the operator to restart first when enabling fails while Windows has a restart pending (<Pending>)" -ForEach @(
+            @{ Pending = $true; Pattern = "restart first" }
+            @{ Pending = $false; Pattern = "Enable it manually" }
+        ) {
+            (Get-OZOTestState).FeatureState = "Disabled"
+            (Get-OZOTestState).PendingKey = $Pending
+            Mock -CommandName Enable-WindowsOptionalFeature -MockWith { Write-Error -Message "0x800f082f" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Feature").Message | Should -Match $Pattern
+            $Run.ExitCode | Should -Be 1
+        }
+        It "declines to enable the feature with -WhatIf and skips the network" {
+            (Get-OZOTestState).FeatureState = "Disabled"
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $Parameters
+            (Get-Step $Run "Feature").Status | Should -Be "Declined"
+            (Get-Step $Run "Network").Status | Should -Be "Skipped"
+            Should -Invoke -CommandName Enable-WindowsOptionalFeature -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 0
+        }
+    }
+
+    Describe "Windows Server host (role path; mocked, untested on a real Server host)" {
+        BeforeEach {
+            (Get-OZOTestState).ProductType = 3
+            $script:Parameters = New-OZOTestEnvironment -Mode Installation
+        }
+        It "regression: on ProductType <ProductType> uses the Hyper-V role and never the client feature, which returns nothing on Server" -ForEach @(@{ ProductType = 2 }, @{ ProductType = 3 }) {
+            (Get-OZOTestState).ProductType = $ProductType
+            (Get-OZOTestState).FeatureMissing = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+            Should -Invoke -CommandName Enable-WindowsOptionalFeature -Times 0 -Exactly
+            Should -Invoke -CommandName Install-WindowsFeature -Times 1 -Exactly -ParameterFilter { $Name -eq "Hyper-V" -and $IncludeManagementTools.IsPresent }
+            (Get-Step $Run "Feature").Status | Should -Be "RestartRequired"
+            (Get-Step $Run "Network").Status | Should -Be "Skipped"
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "handles the role state <State> as <Expected>" -ForEach @(
+            @{ State = "Installed"; Expected = "Satisfied"; Installs = 0; ExitCode = 0; Network = "Satisfied" }
+            @{ State = "InstallPending"; Expected = "RestartRequired"; Installs = 0; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "Available"; Expected = "RestartRequired"; Installs = 1; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "Removed"; Expected = "RestartRequired"; Installs = 1; ExitCode = 3010; Network = "Skipped" }
+            @{ State = "Unknown"; Expected = "Failed"; Installs = 0; ExitCode = 1; Network = "Skipped" }
+        ) {
+            (Get-OZOTestState).ServerState = $State
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Status | Should -Be $Expected
+            (Get-Step $Run "Network").Status | Should -Be $Network
+            $Run.ExitCode | Should -Be $ExitCode
+            Should -Invoke -CommandName Install-WindowsFeature -Times $Installs -Exactly
+        }
+        It "reports Changed when the installation needs no restart" {
+            (Get-OZOTestState).ServerRestartNeeded = "No"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Status | Should -Be "Changed"
+        }
+        It "fails when the installation reports no success" {
+            (Get-OZOTestState).ServerSuccess = $false
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Message | Should -Match "Unable to install the Hyper-V role \(exit code"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails when the installation throws" {
+            Mock -CommandName Install-WindowsFeature -MockWith { Write-Error -Message "Injected install failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Message | Should -Match "Injected install failure"
+        }
+        It "fails clearly when the role isn't found, ignoring other roles that match the name as a wildcard" {
+            (Get-OZOTestState).ServerMissing = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Message | Should -Be "The Hyper-V role wasn't found on this edition of Windows Server."
+            $Run.ExitCode | Should -Be 1
+        }
+        It "declines with -WhatIf" {
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Status | Should -Be "Declined"
+            Should -Invoke -CommandName Install-WindowsFeature -Times 0 -Exactly
+        }
+        It "uses an explicit -FeatureName on Server" {
+            $script:Parameters.FeatureName = "Hyper-V-Custom"
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-WindowsFeature -Times 1 -Exactly -ParameterFilter { $Name -eq "Hyper-V-Custom" }
+        }
+        It "fails when the Windows edition can't be read" {
+            Mock -CommandName Get-CimInstance -MockWith { Write-Error -Message "Injected OS failure" } -ParameterFilter { $ClassName -eq "Win32_OperatingSystem" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Feature").Message | Should -Match "Unable to read the Windows edition"
+        }
+    }
+
+    Describe "Restart" {
+        BeforeEach {
+            (Get-OZOTestState).FeatureState = "Disabled"
+            (Get-OZOTestState).EnableRestartNeeded = $true
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+        }
+        It "restarts when the operator answers y" {
+            (Get-OZOTestState).YesNo = "y"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-OZOYesNo -Times 1 -Exactly
+            Should -Invoke -CommandName Restart-Computer -Times 1 -Exactly
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "doesn't restart when the operator answers n" {
+            (Get-OZOTestState).YesNo = "n"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Restart-Computer -Times 0 -Exactly
+            (Get-Step $Run "Summary").Status | Should -Be "RestartRequired"
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "neither asks nor restarts with -WhatIf" {
+            (Get-OZOTestState).FeatureState = "EnablePending"
+            (Get-OZOTestState).YesNo = "y"
+            $script:Parameters.WhatIf = $true
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+            Should -Invoke -CommandName Restart-Computer -Times 0 -Exactly
+        }
+        It "still asks and restarts with -Confirm:`$false" {
+            (Get-OZOTestState).YesNo = "y"
+            $script:Parameters.Confirm = $false
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-OZOYesNo -Times 1 -Exactly
+            Should -Invoke -CommandName Restart-Computer -Times 1 -Exactly
+        }
+        It "doesn't restart, and still exits with 3010, when the session can't prompt" {
+            Mock -CommandName Get-OZOYesNo -MockWith { throw "PowerShell is in NonInteractive mode. Read and Prompt functionality is not available." }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Restart-Computer -Times 0 -Exactly
+            ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match "Unable to ask about the restart"
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "neither asks nor restarts when PowerShell was started with -NonInteractive" {
+            (Get-OZOTestState).CommandLineArgs = [String[]]@("pwsh.dll", "-NoProfile", "-NonInteractive", "-File", "script.ps1")
+            (Get-OZOTestState).YesNo = "y"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+            Should -Invoke -CommandName Restart-Computer -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "logs an error and still exits with 3010 when the restart fails" {
+            (Get-OZOTestState).YesNo = "y"
+            Mock -CommandName Restart-Computer -MockWith { Write-Error -Message "Injected restart failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            ((Get-OZOTestLogMessage -Level Error) -join " ") | Should -Match "Injected restart failure"
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "downloads before the restart, but creates no switch, address or NAT" {
+            (Get-OZOTestState).Switches.Clear()
+            (Get-OZOTestState).Nats.Clear()
+            $Run = Invoke-Run -Parameters $script:Parameters
+            # One ADK installer, one release archive and two ISOs
+            Should -Invoke -CommandName Invoke-WebRequest -Times 4 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 1 -Exactly
+            ForEach ($Command in @("New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Get-VMSwitch")) {
+                Should -Invoke -CommandName $Command -Times 0 -Exactly
+            }
+            (Get-Step $Run "Network").Message | Should -Match "after the restart"
+        }
+        It "shows the rerun command in the summary and the warning" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            $Summary = (Get-Step $Run "Summary").Message
+            $Summary | Should -Match ([Regex]::Escape("ozo-lab-implement-prerequisites.ps1' -Customization"))
+            $Summary | Should -Match ([Regex]::Escape("-LabPath '" + $script:Parameters.LabPath + "'"))
+            $Summary | Should -Match ([Regex]::Escape("-EvaluationISOs <the same hashtable as before>"))
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "run this command again to finish"
+        }
+        It "exits with 1, not 3010, when a step also failed" {
+            (Get-OZOTestState).FailDownloads.Add("https://adk.invalid/adksetup")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Summary").Status | Should -Be "Failed"
+            (Get-Step $Run "Summary").Message | Should -Match "A restart is also needed"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "only warns when the Windows pending-restart keys are set" {
+            (Get-OZOTestState).FeatureState = "Enabled"
+            (Get-OZOTestState).PendingKey = $true
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "pending restart from other updates"
+            (Get-Step $Run "Network").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 0
+        }
+    }
+
+    Describe "Local group" {
+        It "is satisfied when the account is already a member, and doesn't add it" {
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "LocalGroup").Status | Should -Be "Satisfied"
+            (Get-Step $Run "LocalGroup").Message | Should -Be ([Security.Principal.WindowsIdentity]::GetCurrent().Name + " is a member of Hyper-V Administrators.")
+            Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+            Should -Invoke -CommandName Get-LocalGroup -Times 1 -Exactly -ParameterFilter { "$SID" -eq "S-1-5-32-578" }
+        }
+        It "adds the running account by SID, names it, and says it must sign out" {
+            (Get-OZOTestState).GroupMembers.Clear()
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "LocalGroup").Status | Should -Be "Changed"
+            $Name = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+            (Get-Step $Run "LocalGroup").Message | Should -Be ("Added " + $Name + " to Hyper-V Administrators. " + $Name + " must sign out and back in for it to take effect.")
+            Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq (Get-OZOTestState).UserSid }
+        }
+        It "finds the group by name when -LocalGroup isn't a SID" {
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Parameters.LocalGroup = "Hyper-V Administrators"
+            $null = Invoke-Run -Parameters $Parameters
+            Should -Invoke -CommandName Get-LocalGroup -Times 1 -Exactly -ParameterFilter { $Name -eq "Hyper-V Administrators" }
+        }
+        It "treats 'already a member' as satisfied when the members can't be listed" {
+            Mock -CommandName Get-LocalGroupMember -RemoveParameterType Group -MockWith { Write-Error -Message "Failed to compare two elements in the array." } -ParameterFilter { "$SID" -ne "S-1-5-32-544" }
+            Mock -CommandName Add-LocalGroupMember -RemoveParameterType Group, Member -MockWith { Write-Error -Message "already a member" -ErrorId "MemberExists" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "LocalGroup").Status | Should -Be "Satisfied"
+        }
+        It "fails when the account can't be added, and names it" {
+            (Get-OZOTestState).GroupMembers.Clear()
+            Mock -CommandName Add-LocalGroupMember -RemoveParameterType Group, Member -MockWith { Write-Error -Message "Injected add failure" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "LocalGroup").Status | Should -Be "Failed"
+            (Get-Step $Run "LocalGroup").Message | Should -Match ([Regex]::Escape("Unable to add " + [Security.Principal.WindowsIdentity]::GetCurrent().Name))
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails when the group doesn't exist" {
+            Mock -CommandName Get-LocalGroup -MockWith { Write-Error -Message "Injected group failure" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "LocalGroup").Message | Should -Match "Injected group failure"
+        }
+        It "declines to add the account with -WhatIf, and names it" {
+            (Get-OZOTestState).GroupMembers.Clear()
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $Parameters
+            (Get-Step $Run "LocalGroup").Status | Should -Be "Declined"
+            (Get-Step $Run "LocalGroup").Message | Should -Be ("Would add " + [Security.Principal.WindowsIdentity]::GetCurrent().Name + " to Hyper-V Administrators.")
+            Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+        }
+        It "skips the administrator check for the elevated account running the script, which is an administrator by definition" {
+            (Get-OZOTestState).GroupMembers.Clear()
+            (Get-OZOTestState).AdminMembers.Clear()
+            (Get-OZOTestState).AdminMembers.Add([PSCustomObject]@{ Name = "CONTOSO\Domain Admins"; SID = "S-1-5-21-1-2-3-512"; ObjectClass = "Group" })
+            $null = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            Should -Invoke -CommandName Get-LocalGroupMember -Times 0 -Exactly -ParameterFilter { "$SID" -eq "S-1-5-32-544" }
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Not -Match "local administrator"
+        }
+        It "prints the removal command, built from the account, in the summary when the account <Case>" -ForEach @(
+            @{ Case = "was added"; Clear = $true }
+            @{ Case = "was already a member"; Clear = $false }
+        ) {
+            # Determine if the account starts outside the group
+            If ($Clear -eq $true) { (Get-OZOTestState).GroupMembers.Clear() }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            $Name = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+            $Expected = "To remove " + $Name + " from Hyper-V Administrators later, run from an elevated PowerShell: Remove-LocalGroupMember -SID S-1-5-32-578 -Member '" + $Name.Replace("'", "''") + "'"
+            (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape($Expected))
+        }
+        It "prints the removal command in a failed summary too" {
+            (Get-OZOTestState).VmmsStatus = "Stopped"
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Summary").Status | Should -Be "Failed"
+            (Get-Step $Run "Summary").Message | Should -Match "Remove-LocalGroupMember -SID S-1-5-32-578"
+        }
+        It "doesn't print the removal command when the account isn't in the group" {
+            (Get-OZOTestState).GroupMembers.Clear()
+            Mock -CommandName Add-LocalGroupMember -RemoveParameterType Group, Member -MockWith { Write-Error -Message "Injected add failure" }
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (Get-Step $Run "Summary").Message | Should -Not -Match "Remove-LocalGroupMember"
+        }
+    }
+
+    Describe "Account to add (-Member and the desktop account)" {
+        BeforeAll {
+            # Use the built-in Administrator account (RID 500) as the other account; it exists on every Windows computer, even when disabled, so the real account lookup can be used
+            $Current = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $script:CurrentName = $Current.Name
+            $script:CurrentSid = $Current.User.Value
+            $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-500")
+            # Determine if the running account is the built-in Administrator; use DefaultAccount (RID 503) then
+            If ($script:OtherSid -eq $script:CurrentSid) { $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-503") }
+            $script:OtherName = (New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $script:OtherSid).Translate([Security.Principal.NTAccount]).Value
+        }
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Installation
+            (Get-OZOTestState).GroupMembers.Clear()
+        }
+        Context "Desktop account detection (no -Member)" {
+            It "doesn't ask when the desktop account is the running account" {
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+                Should -Invoke -CommandName Get-CimInstance -Times 1 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -and $Filter -eq ("Name='explorer.exe' AND SessionId=" + [Diagnostics.Process]::GetCurrentProcess().SessionId) }
+            }
+            It "adds the desktop account when the answer is y, and warns that it isn't an administrator" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).YesNo = "y"
+                $Run = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 1 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:OtherSid }
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Y adds " + $script:OtherName + ", so it can use Hyper-V without elevating; N adds " + $script:CurrentName + " instead."))
+                ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape($script:OtherName + " isn't a local administrator. Hyper-V Administrators membership is close to full administrator access to this computer: anything running as " + $script:OtherName + " can use Hyper-V to take control of it."))
+                (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape("To remove " + $script:OtherName + " from Hyper-V Administrators later"))
+            }
+            It "adds the running account when the answer is n, and says the desktop account must still elevate" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).YesNo = "n"
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape($script:OtherName + " will still need to elevate to use Hyper-V Manager and the lab scripts."))
+                Get-OZOTestLogMessage -Level Warning | Should -BeNullOrEmpty
+            }
+            It "doesn't ask when the desktop account is already a member (the rerun after a restart)" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).GroupMembers.Add($script:OtherSid)
+                $Run = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+                (Get-Step $Run "LocalGroup").Message | Should -Be ($script:OtherName + " is a member of Hyper-V Administrators.")
+            }
+            It "doesn't ask again when the running account is already a member, but says how to add the desktop account" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).GroupMembers.Add($script:CurrentSid)
+                $Run = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                (Get-Step $Run "LocalGroup").Status | Should -Be "Satisfied"
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("run again with -Member '" + $script:OtherName + "'"))
+            }
+            It "doesn't ask with -WhatIf, and names the -Member command" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                $script:Parameters.WhatIf = $true
+                $Run = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                (Get-Step $Run "LocalGroup").Status | Should -Be "Declined"
+                (Get-Step $Run "LocalGroup").Message | Should -Be ("Would add " + $script:CurrentName + " to Hyper-V Administrators. Your desktop is signed in as " + $script:OtherName + "; to add that account instead, run again with -Member '" + $script:OtherName + "'.")
+            }
+            It "adds the running account without asking under -NonInteractive, and names the -Member command" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).CommandLineArgs = [String[]]@("powershell.exe", "-noni", "-File", "script.ps1")
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Unable to ask which account to add, so adding " + $script:CurrentName + ". Your desktop is signed in as " + $script:OtherName + "; to add that account instead, run again with -Member '" + $script:OtherName + "'."))
+            }
+            It "adds the running account when the prompt fails, and names the -Member command" {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                Mock -CommandName Get-OZOYesNo -MockWith { throw "PowerShell is in NonInteractive mode. Read and Prompt functionality is not available." }
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Unable to ask which account to add, so adding " + $script:CurrentName))
+            }
+            It "uses the running account without asking when <Case>" -ForEach @(
+                @{ Case = "explorer.exe isn't running in this session"; Setup = { (Get-OZOTestState).ExplorerMissing = $true } }
+                @{ Case = "the owner can't be read"; Setup = { (Get-OZOTestState).OwnerReturnValue = 2 } }
+                @{ Case = "the process lookup fails"; Setup = { Mock -CommandName Get-CimInstance -MockWith { Write-Error -Message "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_Process" } } }
+            ) {
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                . $Setup
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+            }
+        }
+        Context "-Member" {
+            It "adds the account given as <Form>, without looking for a desktop account" -ForEach @(
+                @{ Form = "COMPUTER\user"; Value = { $script:OtherName }; Alias = $false }
+                @{ Form = ".\user"; Value = { ".\" + $script:OtherName.Split("\")[1] }; Alias = $false }
+                @{ Form = "a SID, through the -Account alias"; Value = { $script:OtherSid }; Alias = $true }
+            ) {
+                # Determine if the alias is used
+                If ($Alias -eq $true) { $script:Parameters.Account = (& $Value) } Else { $script:Parameters.Member = (& $Value) }
+                (Get-OZOTestState).DesktopSid = "S-1-5-21-9-9-9-1001"
+                $Run = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:OtherSid }
+                Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" }
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                (Get-Step $Run "LocalGroup").Message | Should -Match ([Regex]::Escape("Added " + $script:OtherName + " to Hyper-V Administrators. " + $script:OtherName + " must sign out and back in"))
+            }
+            It "fails before any step for an account that doesn't exist" {
+                $script:Parameters.Member = "NoSuchUser-" + [Guid]::NewGuid().Guid.Substring(0, 8)
+                $Run = Invoke-Run -Parameters $script:Parameters
+                $Run.Steps | Should -Be @("Environment", "Summary")
+                (Get-Step $Run "Environment").Message | Should -Be ("Unable to find the account '" + $script:Parameters.Member + "'. Use DOMAIN\user, COMPUTER\user or a SID.")
+                $Run.ExitCode | Should -Be 1
+                Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+            }
+            It "refuses <Value> before any step" -ForEach @(
+                @{ Value = "Everyone" }
+                @{ Value = "S-1-1-0" }
+                @{ Value = "NT AUTHORITY\Authenticated Users" }
+                @{ Value = "BUILTIN\Users" }
+                @{ Value = "S-1-5-21-1-2-3-513" }
+                @{ Value = "S-1-5-21-1-2-3-515" }
+            ) {
+                $script:Parameters.Member = $Value
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "Environment").Message | Should -Match "isn't a single user account"
+                $Run.ExitCode | Should -Be 1
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+                Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+            }
+            It "skips the administrator check when -Member names the running account" {
+                $script:Parameters.Member = $script:CurrentName
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-LocalGroupMember -Times 0 -Exactly -ParameterFilter { "$SID" -eq "S-1-5-32-544" }
+            }
+            It "doesn't warn when the account is a local administrator" {
+                $script:Parameters.Member = $script:OtherName
+                (Get-OZOTestState).AdminMembers.Add([PSCustomObject]@{ Name = $script:OtherName; SID = $script:OtherSid; ObjectClass = "User" })
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$SID" -eq "S-1-5-32-544" }
+                Get-OZOTestLogMessage -Level Warning | Should -BeNullOrEmpty
+            }
+            It "says it can't tell, rather than guessing, when <Case>" -ForEach @(
+                @{ Case = "the Administrators group can't be listed"; Fails = $true; Pattern = "can't be listed" }
+                @{ Case = "a group in Administrators may contain the account"; Fails = $false; Pattern = "may be a member through CONTOSO\\Domain Admins" }
+            ) {
+                $script:Parameters.Member = $script:OtherName
+                (Get-OZOTestState).AdminListFails = $Fails
+                (Get-OZOTestState).AdminMembers.Clear()
+                (Get-OZOTestState).AdminMembers.Add([PSCustomObject]@{ Name = "CONTOSO\Domain Admins"; SID = "S-1-5-21-1-2-3-512"; ObjectClass = "Group" })
+                $null = Invoke-Run -Parameters $script:Parameters
+                $Warnings = (Get-OZOTestLogMessage -Level Warning) -join " "
+                $Warnings | Should -Match ([Regex]::Escape("Unable to determine whether " + $script:OtherName + " is a local administrator"))
+                $Warnings | Should -Match $Pattern
+            }
+            It "repeats -Member in the rerun command, quoted" {
+                (Get-OZOTestState).FeatureState = "Disabled"
+                $script:Parameters.Member = $script:OtherName
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape("-Member '" + $script:OtherName + "'"))
+            }
+        }
+    }
+
+    Describe "Windows ADK" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+        }
+        It "is satisfied and downloads nothing when both tools exist" {
+            ForEach ($Tool in @($script:Parameters.OscdimgExePath, $script:Parameters.SimExePath)) { $null = New-Item -ItemType File -Path $Tool -Force }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" }
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+        }
+        It "downloads into a new admin-only temporary folder, verifies, installs the Deployment Tools and removes the folder" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Changed"
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ((Get-OZOTestState).Temp + "\ozo-lab-*") }
+            Should -Invoke -CommandName Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -like "*\ozo-lab-*\adksetup.exe" -and ($ArgumentList -join " ") -eq "/quiet /norestart /features OptionId.DeploymentTools" -and $PassThru.IsPresent }
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Temp).Count | Should -Be 0
+        }
+        It "refuses and never runs an installer when <Case> (PaulBlart M1)" -ForEach @(
+            @{ Case = "it is the Windows Driver Kit"; Property = "AdkProduct"; Value = "Windows Driver Kit - Windows 10.0.19041.685"; Pattern = "Windows Driver Kit" }
+            @{ Case = "the signature isn't valid"; Property = "SignatureStatus"; Value = "HashMismatch"; Pattern = "HashMismatch" }
+            @{ Case = "it isn't signed"; Property = "SignatureStatus"; Value = "NotSigned"; Pattern = "NotSigned" }
+            @{ Case = "the signer isn't Microsoft"; Property = "SignerSubject"; Value = "CN=Contoso, O=Contoso, C=US"; Pattern = "not Microsoft Corporation" }
+            @{ Case = "the issuer isn't Microsoft"; Property = "SignerIssuer"; Value = "CN=Evil CA, O=Evil, C=US"; Pattern = "not Microsoft Corporation" }
+        ) {
+            (Get-OZOTestState).$Property = $Value
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Failed"
+            (Get-Step $Run "ADK").Message | Should -Match "Refused to run"
+            (Get-Step $Run "ADK").Message | Should -Match $Pattern
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 1
+        }
+        It "regression: stops the installer and fails after the deadline instead of waiting forever" {
+            (Get-OZOTestState).AdkFinishes = $false
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Message | Should -Match "did not finish within 30 minutes"
+            (Get-OZOTestState).AdkKilled | Should -BeTrue
+        }
+        It "fails on installer exit code 1603" {
+            (Get-OZOTestState).AdkExitCode = 1603
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Message | Should -Match "exit code 1603"
+        }
+        It "reports a restart when the installer exits with 3010" {
+            (Get-OZOTestState).AdkExitCode = 3010
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "RestartRequired"
+            $Run.ExitCode | Should -Be 3010
+        }
+        It "fails when the installer exits with 0 but the tools are missing" {
+            (Get-OZOTestState).AdkCreatesTools = $false
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Message | Should -Match "is missing"
+        }
+        It "regression: says download, not install, when the download fails, and leaves no partial file" {
+            (Get-OZOTestState).FailDownloads.Add("https://adk.invalid/adksetup")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Message | Should -Match "Unable to download or install"
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Temp -Recurse -Filter "*.partial").Count | Should -Be 0
+        }
+        It "saves the installer at -WinAdkPath when given" {
+            $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -eq $script:Parameters.WinAdkPath }
+        }
+    }
+
+    Describe "OZO Lab release" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+            $script:LabPath = $script:Parameters.LabPath
+        }
+        It "downloads the pinned release, extracts it with ISO and Mount folders, and removes the staging and temporary folders" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq $script:Parameters.LabReleaseUri }
+            ForEach ($Item in @("Builds\Client\OZO AD Lab", "Builds\Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount", "README.md")) {
+                Test-Path -LiteralPath (Join-Path -Path $script:LabPath -ChildPath $Item) | Should -BeTrue -Because $Item
+            }
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Root -Filter "*.partial").Count | Should -Be 0
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Temp).Count | Should -Be 0
+        }
+        It "restricts the staging folder to administrators before copying into it (PaulBlart L2)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
+        }
+        It "regression: keeps a complete folder that is admin-only, and downloads nothing (the old script refused to rerun)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acl = (New-OZOTestAdminOnlyAcl)
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly
+        }
+        It "restricts an existing complete folder that other users can change" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
+            (Get-OZOTestState).Acl = $Loose
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
+        }
+        It "fails without downloading when the folder exists but is incomplete" {
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $script:LabPath -ChildPath "Builds\Client") -Force
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Message | Should -Match "is incomplete \(missing Builds\\Server"
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+        }
+        It "fails when -LabPath is a file" {
+            Set-Content -LiteralPath $script:LabPath -Value "file"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Message | Should -Match "is a file"
+        }
+        It "fails, creates no lab folder and cleans up when <Case>" -ForEach @(
+            @{ Case = "the archive has two top-level folders"; Setup = { (Get-OZOTestState).ArchiveFolders = @("a", "b") }; Pattern = "exactly one top-level folder" }
+            @{ Case = "the release is incomplete"; Setup = { (Get-OZOTestState).ArchiveIncomplete = $true }; Pattern = "the release is missing" }
+            @{ Case = "the release has no zipball"; Setup = { (Get-OZOTestState).Release = [PSCustomObject]@{ name = "x" } }; Pattern = "no zipball_url" }
+            @{ Case = "the download fails"; Setup = { (Get-OZOTestState).FailDownloads.Add("https://zip.invalid/zipball") }; Pattern = "Injected download failure" }
+            @{ Case = "the copy fails"; Setup = { Mock -CommandName Copy-Item -MockWith { Write-Error -Message "Injected copy failure" } }; Pattern = "Injected copy failure" }
+        ) {
+            . $Setup
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match $Pattern
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Root -Filter "*.partial").Count | Should -Be 0
+            @(Get-ChildItem -LiteralPath (Get-OZOTestState).Temp).Count | Should -Be 0
+        }
+        It "warns, but continues, when the archive folder has an unexpected name" {
+            (Get-OZOTestState).ArchiveFolders = @("someone-else-Repo-abc")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "someone-else-Repo-abc"
+        }
+        It "accepts the release folder before and after the repository rename" -ForEach @("onezeroone-dev-OZO-AD-Lab-c2cf30e", "onezeroone-dev-OZO-Lab-0123abcdef") {
+            (Get-OZOTestState).ArchiveFolders = @($_)
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Get-OZOTestLogMessage -Level Warning | Should -BeNullOrEmpty
+        }
+        It "regression: never deletes anything else in %TEMP% (PaulBlart L1)" {
+            $Decoy = Join-Path -Path (Get-OZOTestState).Temp -ChildPath "onezeroone-dev-OZO-AD-Lab-decoy"
+            $null = New-Item -ItemType Directory -Path $Decoy
+            $null = Invoke-Run -Parameters $script:Parameters
+            Test-Path -LiteralPath $Decoy | Should -BeTrue
+        }
+        It "saves the archive at -LabZipPath when given, and removes it after extracting" {
+            $script:Parameters.LabZipPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-lab.zip"
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $OutFile -eq ($script:Parameters.LabZipPath + ".partial") }
+            Test-Path -LiteralPath $script:Parameters.LabZipPath | Should -BeFalse
+        }
+        It "warns about the older C:\ozo-ad-lab folder when the default -LabPath is used, and leaves it alone" {
+            # Point SystemDrive at the TestDrive, so the default -LabPath and the legacy folder are both there
+            $Env:SystemDrive = (Get-OZOTestState).Root
+            $Legacy = Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-ad-lab"
+            $null = New-Item -ItemType Directory -Path $Legacy
+            $script:Parameters.Remove("LabPath")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape("Found the older folder '" + $Legacy + "'"))
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Test-Path -LiteralPath (Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-lab\Mount") | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $Legacy).Count | Should -Be 0
+        }
+        It "declines with -WhatIf and creates nothing" {
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Declined"
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+            Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+            Should -Invoke -CommandName Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
+    Describe "Evaluation ISOs" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+            $script:IsoDir = Join-Path -Path $script:Parameters.LabPath -ChildPath "ISO"
+        }
+        It "downloads each ISO into the lab's ISO folder and checks the hash where one is given" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Changed"
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "client-evaluation.iso") | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "server-evaluation.iso") | Should -BeTrue
+        }
+        It "doesn't download an ISO that is already there" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acl = (New-OZOTestAdminOnlyAcl)
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
+            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/client" }
+        }
+        It "regression: deletes a download whose hash doesn't match and leaves no partial file" {
+            $script:Parameters.EvaluationISOs["server-evaluation.iso"].Sha256 = ("0" * 64)
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "SHA-256 hash is"
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "server-evaluation.iso") | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "client-evaluation.iso") | Should -BeTrue
+        }
+        It "regression: never keeps an interrupted download as a complete ISO" {
+            (Get-OZOTestState).FailDownloads.Add("https://iso.invalid/client")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Failed"
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "client-evaluation.iso") | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails for an entry without a URI" {
+            $script:Parameters.EvaluationISOs["broken.iso"] = @{ Sha256 = "AB" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "broken.iso: no URI"
+        }
+    }
+
+    Describe "Custom ISOs (installation hand-over)" {
+        It "fails and names the missing ISO and how to get it" {
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            Remove-Item -LiteralPath $Parameters.CustomISOPaths[1]
+            $Run = Invoke-Run -Parameters $Parameters
+            (Get-Step $Run "CustomISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape($Parameters.CustomISOPaths[1]))
+            (Get-Step $Run "CustomISOs").Message | Should -Match "ozo-ad-lab-customize-isos"
+            (Get-Step $Run "CustomISOs").Message | Should -Not -Match ([Regex]::Escape($Parameters.CustomISOPaths[0]))
+            $Run.ExitCode | Should -Be 1
+        }
+    }
+
+    Describe "Network" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Installation
+        }
+        It "fails when the hypervisor isn't running although Hyper-V is enabled" {
+            (Get-OZOTestState).HypervisorPresent = $false
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Message | Should -Match "hypervisor isn't running"
+            Should -Invoke -CommandName Get-VMSwitch -Times 0 -Exactly
+        }
+        It "fails when vmms is <_>" -ForEach @("Stopped", "StartPending") {
+            (Get-OZOTestState).VmmsStatus = $_
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Status | Should -Be "Failed"
+            (Get-Step $Run "Network").Message | Should -Match "vmms"
+            Should -Invoke -CommandName New-VMSwitch -Times 0 -Exactly
+        }
+        It "fails when vmms doesn't exist" {
+            Mock -CommandName Get-Service -MockWith { Write-Error -Message "Cannot find any service with service name 'vmms'." } -ParameterFilter { $Name -eq "vmms" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Message | Should -Match "Cannot find any service"
+        }
+        It "row <Row>: <Case>" -ForEach @(
+            @{ Row = 1; Case = "nothing exists: creates OZO Lab NAT, its address and NAT"; Switches = @(); Nats = @(); Addresses = @(); Bound = $null; Status = "Changed"; NewSwitch = "OZO Lab NAT"; NewNat = "OZO Lab NAT"; NewIP = 1; Pattern = "created the switch 'OZO Lab NAT'" }
+            @{ Row = 2; Case = "OZO Lab NAT complete: changes nothing"; Switches = @("OZO Lab NAT"); Nats = @(,@("OZO Lab NAT", "172.16.1.0/24")); Addresses = @(21); Bound = $null; Status = "Satisfied"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "are in place" }
+            @{ Row = 3; Case = "only the legacy switch and NAT: uses them, changes nothing"; Switches = @("OZO AD Lab NAT"); Nats = @(,@("OZO AD Lab NAT", "172.16.1.0/24")); Addresses = @(21); Bound = $null; Status = "Satisfied"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "switch 'OZO AD Lab NAT'" }
+            @{ Row = 4; Case = "both switches: stops and asks for -InternalSwitchName"; Switches = @("OZO Lab NAT", "OZO AD Lab NAT"); Nats = @(); Addresses = @(); Bound = $null; Status = "Failed"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "Choose one with -InternalSwitchName" }
+            @{ Row = 5; Case = "both switches with an explicit legacy name: uses it"; Switches = @("OZO Lab NAT", "OZO AD Lab NAT"); Nats = @(,@("OZO AD Lab NAT", "172.16.1.0/24")); Addresses = @(22); Bound = "OZO AD Lab NAT"; Status = "Satisfied"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "switch 'OZO AD Lab NAT'" }
+            @{ Row = 6; Case = "an explicit new name while the legacy switch exists: creates it, no fallback"; Switches = @("OZO AD Lab NAT"); Nats = @(); Addresses = @(); Bound = "Lab Two"; Status = "Changed"; NewSwitch = "Lab Two"; NewNat = "Lab Two"; NewIP = 1; Pattern = "created the switch 'Lab Two'" }
+            @{ Row = 7; Case = "regression: the switch exists without the host address: sets it"; Switches = @("OZO Lab NAT"); Nats = @(,@("OZO Lab NAT", "172.16.1.0/24")); Addresses = @(); Bound = $null; Status = "Changed"; NewSwitch = $null; NewNat = $null; NewIP = 1; Pattern = "set 172.16.1.1/24" }
+            @{ Row = 8; Case = "a NAT with another name already covers the prefix: reuses it"; Switches = @("OZO Lab NAT"); Nats = @(,@("Somebody's NAT", "172.16.1.0/24")); Addresses = @(21); Bound = $null; Status = "Satisfied"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "NAT 'Somebody's NAT'" }
+            @{ Row = 9; Case = "a NAT named after the switch has another prefix: fails"; Switches = @("OZO Lab NAT"); Nats = @(,@("OZO Lab NAT", "10.0.0.0/24")); Addresses = @(21); Bound = $null; Status = "Failed"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "exists with the prefix 10.0.0.0/24" }
+            @{ Row = 10; Case = "only the legacy switch, no NAT: creates the NAT with the legacy name"; Switches = @("OZO AD Lab NAT"); Nats = @(); Addresses = @(21); Bound = $null; Status = "Changed"; NewSwitch = $null; NewNat = "OZO AD Lab NAT"; NewIP = 0; Pattern = "created the NAT 'OZO AD Lab NAT'" }
+            @{ Row = 11; Case = "OZO Lab NAT switch with the legacy NAT: reuses the NAT by prefix"; Switches = @("OZO Lab NAT"); Nats = @(,@("OZO AD Lab NAT", "172.16.1.0/24")); Addresses = @(21); Bound = $null; Status = "Satisfied"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "NAT 'OZO AD Lab NAT'" }
+            @{ Row = 12; Case = "the address is on another adapter: fails"; Switches = @("OZO Lab NAT"); Nats = @(,@("OZO Lab NAT", "172.16.1.0/24")); Addresses = @(99); Bound = $null; Status = "Failed"; NewSwitch = $null; NewNat = $null; NewIP = 0; Pattern = "already used by another adapter" }
+        ) {
+            $State = Get-OZOTestState
+            $State.Switches.Clear(); $State.Adapters.Clear(); $State.Nats.Clear(); $State.Addresses.Clear()
+            [Int32] $Index = 21
+            ForEach ($SwitchName in $Switches) {
+                $State.Switches.Add([PSCustomObject]@{ Name = $SwitchName; SwitchType = "Internal" })
+                $State.Adapters.Add([PSCustomObject]@{ Name = ("vEthernet (" + $SwitchName + ")"); ifIndex = $Index })
+                $Index++
+            }
+            ForEach ($Nat in $Nats) { $State.Nats.Add([PSCustomObject]@{ Name = $Nat[0]; InternalIPInterfaceAddressPrefix = $Nat[1] }) }
+            ForEach ($AddressIndex in $Addresses) { $State.Addresses.Add([PSCustomObject]@{ IPAddress = "172.16.1.1"; InterfaceIndex = $AddressIndex; PrefixLength = 24 }) }
+            # Determine if a switch name is given
+            If ($null -ne $Bound) { $script:Parameters.InternalSwitchName = $Bound }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            $Network = Get-Step $Run "Network"
+            $Network.Status | Should -Be $Status
+            $Network.Message + " " + ((Get-OZOTestLogMessage) -join " ") | Should -Match ([Regex]::Escape($Pattern))
+            # Determine if a switch should be created
+            If ($null -eq $NewSwitch) {
+                Should -Invoke -CommandName New-VMSwitch -Times 0 -Exactly
+            } Else {
+                Should -Invoke -CommandName New-VMSwitch -Times 1 -Exactly -ParameterFilter { $Name -eq $NewSwitch -and "$SwitchType" -eq "Internal" }
+            }
+            # Determine if a NAT should be created
+            If ($null -eq $NewNat) {
+                Should -Invoke -CommandName New-NetNat -Times 0 -Exactly
+            } Else {
+                Should -Invoke -CommandName New-NetNat -Times 1 -Exactly -ParameterFilter { $Name -eq $NewNat -and $InternalIPInterfaceAddressPrefix -eq "172.16.1.0/24" }
+            }
+            Should -Invoke -CommandName New-NetIPAddress -Times $NewIP -Exactly
+        }
+        It "accepts the old -HyperVSwitch name as an alias" {
+            (Get-OZOTestState).Switches.Add([PSCustomObject]@{ Name = "OZO AD Lab NAT"; SwitchType = "Internal" })
+            $script:Parameters.HyperVSwitch = "OZO Lab NAT"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Status | Should -Be "Satisfied"
+        }
+        It "fails when the chosen switch isn't internal" {
+            (Get-OZOTestState).Switches.Clear()
+            (Get-OZOTestState).Switches.Add([PSCustomObject]@{ Name = "OZO Lab NAT"; SwitchType = "External" })
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Message | Should -Match "is External, not Internal"
+        }
+        It "fails when the host address has the wrong prefix length" {
+            (Get-OZOTestState).Addresses.Clear()
+            (Get-OZOTestState).Addresses.Add([PSCustomObject]@{ IPAddress = "172.16.1.1"; InterfaceIndex = 21; PrefixLength = 16 })
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Message | Should -Match "prefix length 16, not 24"
+        }
+        It "names the other NATs when creating the NAT fails" {
+            (Get-OZOTestState).Nats.Clear()
+            (Get-OZOTestState).Nats.Add([PSCustomObject]@{ Name = "Docker NAT"; InternalIPInterfaceAddressPrefix = "10.1.0.0/16" })
+            Mock -CommandName New-NetNat -MockWith { Write-Error -Message "Injected NAT failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Message | Should -Match ([Regex]::Escape("Other NATs on this host: Docker NAT (10.1.0.0/16)"))
+        }
+        It "declines everything with -WhatIf on an empty host" {
+            (Get-OZOTestState).Switches.Clear(); (Get-OZOTestState).Nats.Clear(); (Get-OZOTestState).Addresses.Clear()
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "Network").Status | Should -Be "Declined"
+            ForEach ($Command in @("New-VMSwitch", "New-NetIPAddress", "New-NetNat")) { Should -Invoke -CommandName $Command -Times 0 -Exactly }
+            $Run.ExitCode | Should -Be 0
+        }
+    }
+}
+
+Describe "OZOLabPrerequisites static methods" {
+    BeforeAll {
+        # Load the class by dot-sourcing; this file runs the script for real only in the Describe block above, so the class is loaded once here
+        $script:Class = & {
+            . $script:ScriptUnderTest -Installation
+            [OZOLabPrerequisites]
+        }
+    }
+    Describe "ResolveNetwork" {
+        It "uses the default name when no switch exists" {
+            $Plan = $script:Class::ResolveNetwork("", @(), @(), "172.16.1.0/24", "OZO Lab NAT", "OZO AD Lab NAT")
+            $Plan.SwitchName | Should -Be "OZO Lab NAT"
+            $Plan.SwitchExists | Should -BeFalse
+            $Plan.NatName | Should -Be "OZO Lab NAT"
+            $Plan.Error | Should -BeNullOrEmpty
+        }
+        It "treats a switch name as exact, not a wildcard" {
+            $Plan = $script:Class::ResolveNetwork("OZO*", @([PSCustomObject]@{ Name = "OZO Lab NAT"; SwitchType = "Internal" }), @(), "172.16.1.0/24", "OZO Lab NAT", "OZO AD Lab NAT")
+            $Plan.SwitchName | Should -Be "OZO*"
+            $Plan.SwitchExists | Should -BeFalse
+        }
+    }
+    Describe "BuildRerunCommand" {
+        It "puts the mode first, sorts the rest and quotes values" {
+            $Bound = [Ordered]@{ Installation = [Switch]$true; Subnet = "10.0.0.0"; PrefixLength = 16; CustomISOPaths = @("C:\a.iso", "C:\b c.iso"); Verbose = [Switch]$true; WhatIf = [Switch]$true; Confirm = [Switch]$false }
+            $script:Class::BuildRerunCommand("ozo-lab-implement-prerequisites", "Installation", $Bound) | Should -Be "ozo-lab-implement-prerequisites -Installation -CustomISOPaths 'C:\a.iso','C:\b c.iso' -PrefixLength 16 -Subnet '10.0.0.0'"
+        }
+        It "doubles single quotes, including typographic ones" {
+            $Value = "O'Brien" + [String][Char]0x2019 + "s"
+            $Bound = @{ LabPath = ("C:\" + $Value) }
+            $script:Class::BuildRerunCommand("x", "Customization", $Bound) | Should -Be ("x -Customization -LabPath 'C:\O''Brien" + [String][Char]0x2019 + [String][Char]0x2019 + "s'")
+        }
+        It "quotes -Member for DOMAIN\user, names with spaces and names with quotes" {
+            $script:Class::BuildRerunCommand("x", "Installation", @{ Member = "CONTOSO\alice smith" }) | Should -Be "x -Installation -Member 'CONTOSO\alice smith'"
+            $script:Class::BuildRerunCommand("x", "Installation", @{ Member = "CONTOSO\o'brien" }) | Should -Be "x -Installation -Member 'CONTOSO\o''brien'"
+        }
+        It "doesn't repeat -EvaluationISOs as text, but says to pass it again" {
+            $Bound = @{ Customization = [Switch]$true; EvaluationISOs = @{ "a.iso" = "https://x" } }
+            $script:Class::BuildRerunCommand("x", "Customization", $Bound) | Should -Be "x -Customization -EvaluationISOs <the same hashtable as before>"
+        }
+    }
+    Describe "Accounts" {
+        It "allows <Sid>: <Allowed>" -ForEach @(
+            @{ Sid = "S-1-5-21-1-2-3-1001"; Allowed = $true }
+            @{ Sid = "S-1-5-21-1-2-3-500"; Allowed = $true }
+            @{ Sid = "S-1-12-1-1-2-3-4"; Allowed = $true }
+            @{ Sid = "S-1-5-21-1-2-3-513"; Allowed = $false }
+            @{ Sid = "S-1-5-21-1-2-3-515"; Allowed = $false }
+            @{ Sid = "S-1-5-21-1-2-3-5130"; Allowed = $true }
+            @{ Sid = "S-1-1-0"; Allowed = $false }
+            @{ Sid = "S-1-5-11"; Allowed = $false }
+            @{ Sid = "S-1-5-32-545"; Allowed = $false }
+            @{ Sid = "S-1-5-18"; Allowed = $false }
+        ) {
+            ([String]::IsNullOrEmpty($script:Class::TestAllowedSid($Sid, "x"))) | Should -Be $Allowed
+        }
+        It "builds the removal command with the name, or with the SID for a Microsoft Entra ID account or an unknown name" {
+            $script:Class::GetRemovalCommand("S-1-5-32-578", "CONTOSO\alice smith", "S-1-5-21-1-2-3-1001") | Should -Be "Remove-LocalGroupMember -SID S-1-5-32-578 -Member 'CONTOSO\alice smith'"
+            $script:Class::GetRemovalCommand("S-1-5-32-578", "AzureAD\alice", "S-1-12-1-1-2-3-4") | Should -Be "Remove-LocalGroupMember -SID S-1-5-32-578 -Member 'S-1-12-1-1-2-3-4'"
+            $script:Class::GetRemovalCommand("S-1-5-32-578", "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1001") | Should -Be "Remove-LocalGroupMember -SID S-1-5-32-578 -Member 'S-1-5-21-1-2-3-1001'"
+        }
+        It "resolves .\user through the computer name, because the account lookup doesn't accept .\" {
+            $Leaf = [Security.Principal.WindowsIdentity]::GetCurrent().Name.Split("\")[1]
+            $Result = $script:Class::ResolveAccount((".\" + $Leaf), $Env:COMPUTERNAME)
+            # Determine if the running account is a local account; a domain account has no local .\ form
+            If ([Security.Principal.WindowsIdentity]::GetCurrent().Name.Split("\")[0] -eq $Env:COMPUTERNAME) {
+                $Result.Sid | Should -Be ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+            } Else {
+                $Result.Error | Should -Match "Unable to find the account"
+            }
+        }
+    }
+    Describe "TestNonInteractive" {
+        It "returns <Expected> for <Arguments>" -ForEach @(
+            @{ Arguments = @("pwsh.dll", "-NoProfile", "-File", "x.ps1"); Expected = $false }
+            @{ Arguments = @("pwsh.dll", "-NonInteractive", "-File", "x.ps1"); Expected = $true }
+            @{ Arguments = @("powershell.exe", "-noni", "-c", "x"); Expected = $true }
+            @{ Arguments = @("powershell.exe", "/NonInteractive"); Expected = $true }
+            @{ Arguments = @("pwsh.dll", "-NoLogo"); Expected = $false }
+        ) {
+            $script:Class::TestNonInteractive([String[]]$Arguments) | Should -Be $Expected
+        }
+    }
+    Describe "GetExitCode" {
+        It "returns <Expected> for <Statuses>" -ForEach @(
+            @{ Statuses = @("Satisfied", "Changed"); Expected = 0 }
+            @{ Statuses = @("Satisfied", "Declined", "Skipped"); Expected = 0 }
+            @{ Statuses = @("Changed", "RestartRequired"); Expected = 3010 }
+            @{ Statuses = @("RestartRequired", "Failed"); Expected = 1 }
+            @{ Statuses = @("Failed"); Expected = 1 }
+        ) {
+            $script:Class::GetExitCode(@($Statuses | ForEach-Object { [PSCustomObject]@{ Status = $_ } })) | Should -Be $Expected
+        }
+    }
+    Describe "Admin-only ACL" {
+        It "builds a protected ACL owned by Administrators with full control for Administrators and SYSTEM only" {
+            $Security = $script:Class::NewAdminOnlySecurity()
+            $Security.AreAccessRulesProtected | Should -BeTrue
+            $Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be "S-1-5-32-544"
+            $Rules = @($Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+            @($Rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) | Should -Be @("S-1-5-18", "S-1-5-32-544")
+            ForEach ($Rule in $Rules) { "$($Rule.FileSystemRights)" | Should -Be "FullControl" }
+            $script:Class::TestAdminOnlyAcl($Security) | Should -BeTrue
+        }
+        It "rejects an ACL that inherits or names another user" {
+            $Inherits = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $script:Class::TestAdminOnlyAcl($Inherits) | Should -BeFalse
+            $Extra = $script:Class::NewAdminOnlySecurity()
+            $Extra.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "ReadAndExecute", "Allow"))
+            $script:Class::TestAdminOnlyAcl($Extra) | Should -BeFalse
+        }
+    }
+}

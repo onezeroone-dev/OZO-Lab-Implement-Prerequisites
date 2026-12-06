@@ -1,0 +1,1446 @@
+#Requires -Version 5.1
+#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.8.0"},@{ModuleName="OZOLogger";ModuleVersion="1.1.0"}
+#Requires -RunAsAdministrator
+
+<#PSScriptInfo
+    .VERSION 1.0.0
+    .GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b
+    .AUTHOR Andy Lievertz <alievertz@onezeroone.dev>
+    .COMPANYNAME One Zero One
+    .COPYRIGHT Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 2 only (GPL-2.0-only).
+    .TAGS Hyper-V Lab ActiveDirectory ADK
+    .LICENSEURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/LICENSE
+    .PROJECTURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites
+    .ICONURI
+    .EXTERNALMODULEDEPENDENCIES OZO,OZOLogger
+    .REQUIREDSCRIPTS
+    .EXTERNALSCRIPTDEPENDENCIES
+    .RELEASENOTES https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/CHANGELOG.md
+    .PRIVATEDATA
+#>
+
+<#
+    .SYNOPSIS
+    Prepares a Hyper-V host for the One Zero One Lab, in one of two modes: -Customization or -Installation.
+    .DESCRIPTION
+    The ozo-lab-implement-prerequisites script prepares a Windows host for the One Zero One (OZO) Lab. It replaces ozo-ad-lab-implement-customization-prerequisites and ozo-ad-lab-implement-installation-prerequisites. Choose one mode:
+
+    -Customization prepares a host to build the two custom Windows ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, downloads the evaluation ISOs, and creates the lab network. Whoever runs this mode hands the two custom ISOs to the people who install the lab. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+
+    -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks that the two custom ISOs are present, and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+
+    Every step checks first and changes only what is missing, so you can run the script again at any time. The lab network is the internal switch "OZO Lab NAT" with the host address 172.16.1.1/24 and a NAT for 172.16.1.0/24. A host that already has the older "OZO AD Lab NAT" switch keeps using it. If both switches exist, the script stops and asks you to choose one with -InternalSwitchName.
+
+    Windows Server hosts are supported but untested: on Server, the script installs the Hyper-V role and its management tools with Install-WindowsFeature instead of enabling the client feature. Reports of how it goes are welcome.
+
+    Restarts: enabling Hyper-V needs a restart. The script then skips the lab network, asks whether to restart now, and shows the exact command to run again after the restart. It never restarts without asking, and never asks with -WhatIf.
+
+    The script writes one OZOLabPrerequisiteResult object per step to the pipeline, and writes its messages through OZOLogger. It exits with 0 when every prerequisite is satisfied, 3010 when a restart is needed, and 1 when any step failed.
+    .PARAMETER Customization
+    Prepares this host to build the custom ISOs. You can't use it with -Installation.
+    .PARAMETER Installation
+    Prepares this host to install and run the lab VMs. You can't use it with -Customization.
+    .PARAMETER FeatureName
+    Specifies the Windows optional feature to enable. The default is "Microsoft-Hyper-V-All"; on Windows Server, the default is the "Hyper-V" role.
+    .PARAMETER InternalIP
+    Specifies the host's address on the lab network. The default is "172.16.1.1".
+    .PARAMETER InternalSwitchName
+    Specifies the name of the internal Hyper-V switch for the lab network. The alias is HyperVSwitch. By default, the script uses "OZO Lab NAT", or an existing "OZO AD Lab NAT" if only that switch exists. A name you give is used exactly, without that fallback.
+    .PARAMETER LocalGroup
+    Specifies the local group to add the account to, by SID or name. The default is "S-1-5-32-578", the SID of the Hyper-V Administrators group, which works in every Windows language.
+    .PARAMETER Member
+    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. Only user accounts can be added: well-known groups such as Everyone and Authenticated Users, Domain Users and Domain Computers are refused. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
+    .PARAMETER PrefixLength
+    Specifies the prefix length of the lab network. The default is 24.
+    .PARAMETER Subnet
+    Specifies the lab network's address. The default is "172.16.1.0".
+    .PARAMETER OscdimgExePath
+    Specifies the path to oscdimg.exe from the Windows ADK Deployment Tools. Customization only. The default is the standard ADK installation path.
+    .PARAMETER SimExePath
+    Specifies the path to imgmgr.exe (Windows System Image Manager) from the Windows ADK Deployment Tools. Customization only. The default is the standard ADK installation path.
+    .PARAMETER WinAdkFileUri
+    Specifies the URI of the Windows ADK installer. Customization only. The default is the Windows ADK 10.1.26100 link from Microsoft Learn, "https://go.microsoft.com/fwlink/?linkid=2289980". The script runs the installer only if it has a valid Authenticode signature from Microsoft Corporation and its product name is "Windows Assessment and Deployment Kit".
+    .PARAMETER WinAdkPath
+    Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends.
+    .PARAMETER LabPath
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". If the folder already exists and is complete, it is kept; if it is incomplete, the script stops and asks you to remove it.
+    .PARAMETER LabZipPath
+    Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change.
+    .PARAMETER LabReleaseUri
+    Specifies the GitHub API URI of the OZO Lab release to download. Customization only. The alias is OZOADLabZipUri. The default is the release that this version of the script was tested with.
+    .PARAMETER EvaluationISOs
+    Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is either a URI or a hashtable with the keys Uri and Sha256; a download whose SHA-256 hash doesn't match is deleted. The default downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs (build 26100.1742) and checks their hashes.
+    .PARAMETER CustomISOPaths
+    Specifies the custom ISOs that the installation needs. Installation only. The default is OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso in your Downloads folder.
+    .PARAMETER WhatIf
+    Shows what the script would change without changing anything. The checks still run. The script doesn't offer to restart.
+    .PARAMETER Confirm
+    Prompts you for confirmation before each change.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Customization
+    Prepares this host to build the custom ISOs.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Installation
+    Prepares this host to install the lab VMs from the two custom ISOs in your Downloads folder.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Client.iso","D:\ISO\OZO-AD-Lab-Server.iso"
+    Prepares this host with the custom ISOs in D:\ISO.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Installation -Member 'CONTOSO\alice'
+    Prepares this host and adds CONTOSO\alice, rather than the account running the script, to the Hyper-V Administrators group.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Customization -WhatIf
+    Shows what the customization mode would change, without changing anything.
+    .EXAMPLE
+    ozo-lab-implement-prerequisites -Installation | Format-Table -Property Step,Status,Message -Wrap
+    Prepares the host and shows the outcome of each step.
+    .INPUTS
+    None. You can't pipe objects to this script.
+    .OUTPUTS
+    PSCustomObject. One OZOLabPrerequisiteResult object per step, with the properties Step, Status and Message, followed by one for the Summary step. Status is Satisfied (nothing to do), Changed, RestartRequired, Declined (-WhatIf, or the confirmation was declined), Skipped (an earlier step must finish first) or Failed.
+    .LINK
+    https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/README.md
+    .LINK
+    https://onezeroone.dev/active-directory-lab-part-ii-customization-prerequisites/
+    .LINK
+    https://onezeroone.dev/active-directory-lab-part-iii-installation-prerequisites/
+    .NOTES
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7), in an interactive session. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently; by running it you accept the ADK's licence terms and the evaluation software's terms. The C:\ozo-lab folder is restricted to administrators.
+
+    Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
+#>
+
+# Parameters
+[CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact="Medium")]
+[OutputType([PSCustomObject])]
+Param (
+    [Parameter(Mandatory=$true,ParameterSetName="Customization",HelpMessage="Prepares this host to build the custom ISOs.")][Switch]$Customization,
+    [Parameter(Mandatory=$true,ParameterSetName="Installation",HelpMessage="Prepares this host to install and run the lab VMs.")][Switch]$Installation,
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the Windows optional feature to enable.")][ValidateNotNullOrEmpty()][String]$FeatureName = "Microsoft-Hyper-V-All",
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the host's address on the lab network.")][ValidateNotNullOrEmpty()][String]$InternalIP = "172.16.1.1",
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the name of the internal Hyper-V switch for the lab network.")][Alias("HyperVSwitch")][ValidateNotNullOrEmpty()][String]$InternalSwitchName = "OZO Lab NAT",
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the local group to add the account to, by SID or name.")][ValidateNotNullOrEmpty()][String]$LocalGroup = "S-1-5-32-578",
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID.")][Alias("Account")][ValidateNotNullOrEmpty()][String]$Member,
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the prefix length of the lab network.")][ValidateRange(1,32)][Int32]$PrefixLength = 24,
+    [Parameter(Mandatory=$false,HelpMessage="Specifies the lab network's address.")][ValidateNotNullOrEmpty()][String]$Subnet = "172.16.1.0",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the path to oscdimg.exe from the Windows ADK Deployment Tools.")][ValidateNotNullOrEmpty()][String]$OscdimgExePath = (Join-Path -Path ${Env:ProgramFiles(x86)} -ChildPath "Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe"),
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the path to imgmgr.exe (Windows System Image Manager) from the Windows ADK Deployment Tools.")][ValidateNotNullOrEmpty()][String]$SimExePath = (Join-Path -Path ${Env:ProgramFiles(x86)} -ChildPath "Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\WSIM\x86\imgmgr.exe"),
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the URI of the Windows ADK installer.")][ValidateNotNullOrEmpty()][String]$WinAdkFileUri = "https://go.microsoft.com/fwlink/?linkid=2289980",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the Windows ADK installer.")][String]$WinAdkPath = "",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the folder for the OZO Lab release.")][Alias("OZOADLabPath")][ValidateNotNullOrEmpty()][String]$LabPath = (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab"),
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the OZO Lab release archive while it is extracted.")][Alias("OZOADLabZipPath")][String]$LabZipPath = "",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources.")][ValidateNotNull()][Hashtable]$EvaluationISOs = @{
+        "microsoft-windows-client-evaluation.iso" = @{
+            Uri    = "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
+            Sha256 = "755A90D43E826A74B9E1932A34788B898E028272439B777E5593DEE8D53622AE"
+        }
+        "microsoft-windows-server-evaluation.iso" = @{
+            Uri    = "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso"
+            Sha256 = "D0EF4502E350E3C6C53C15B1B3020D38A5DED011BF04998E950720AC8579B23D"
+        }
+    },
+    [Parameter(Mandatory=$false,ParameterSetName="Installation",HelpMessage="Specifies the custom ISOs that the installation needs.")][ValidateNotNullOrEmpty()][String[]]$CustomISOPaths = @(
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Client.iso"),
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Server.iso")
+    )
+)
+# Use strict mode to catch uninitialized variables and missing properties
+Set-StrictMode -Version Latest
+
+# CLASSES
+# OZOLabPrerequisites class
+Class OZOLabPrerequisites {
+    # PROPERTIES: Hidden Booleans
+    Hidden [Boolean] $FeatureNameBound = $false
+    Hidden [Boolean] $LabPathBound = $false
+    Hidden [Boolean] $MemberBound = $false
+    Hidden [Boolean] $NonInteractive = $false
+    Hidden [Boolean] $TargetIsCurrent = $true
+    Hidden [Boolean] $SwitchNameBound = $false
+    Hidden [Boolean] $WhatIfMode = $false
+    # PROPERTIES: Hidden Booleans; joining Hyper-V Administrators is close to admin-equivalent (PaulBlart L5); the human kept it on by default, with a warning and the removal command
+    Hidden [Boolean] $JoinLocalGroup = $true
+    # PROPERTIES: Hidden Int32s
+    Hidden [Int32] $AdkTimeoutMinutes = 30
+    # PROPERTIES: Hidden PSCmdlets
+    Hidden [System.Management.Automation.PSCmdlet] $Cmdlet = $null
+    # PROPERTIES: Hidden PSCustomObjects
+    Hidden [PSCustomObject] $ozoLogger = $null
+    # PROPERTIES: Hidden Hashtables
+    Hidden [Hashtable] $Settings = $null
+    # PROPERTIES: Hidden Strings
+    Hidden [String] $AdkLearnURL = "https://learn.microsoft.com/windows-hardware/get-started/adk-install"
+    Hidden [String] $CurrentUserName = $null
+    Hidden [String] $CurrentUserSid = $null
+    Hidden [String] $DesktopName = ""
+    Hidden [String] $DesktopSid = ""
+    Hidden [String] $GroupRemovalCommand = ""
+    Hidden [String] $TargetName = $null
+    Hidden [String] $TargetSid = $null
+    Hidden [String] $DefaultSwitchName = "OZO Lab NAT"
+    Hidden [String] $LegacySwitchName = "OZO AD Lab NAT"
+    Hidden [String] $RerunCommand = $null
+    Hidden [String] $TempDirectory = $null
+    # PROPERTIES: Booleans
+    [Boolean] $RestartPending = $false
+    # PROPERTIES: Int32s
+    [Int32] $ExitCode = 0
+    # PROPERTIES: Strings
+    [String] $Mode = $null
+    # PROPERTIES: PSCustomObject Lists
+    [System.Collections.Generic.List[PSCustomObject]] $Results = @()
+    # METHODS: Constructor method
+    OZOLabPrerequisites([String]$Mode,[Hashtable]$Settings,[String[]]$BoundNames,[System.Management.Automation.PSCmdlet]$Cmdlet,[Boolean]$WhatIfMode,[Boolean]$NonInteractive,[String]$RerunCommand) {
+        # Set properties
+        $this.Mode            = $Mode
+        $this.Settings        = $Settings
+        $this.Cmdlet          = $Cmdlet
+        $this.WhatIfMode      = $WhatIfMode
+        $this.NonInteractive  = $NonInteractive
+        $this.MemberBound     = ($BoundNames -contains "Member")
+        $this.RerunCommand    = $RerunCommand
+        $this.LabPathBound    = ($BoundNames -contains "LabPath")
+        $this.FeatureNameBound = ($BoundNames -contains "FeatureName")
+        $this.SwitchNameBound = ($BoundNames -contains "InternalSwitchName")
+        $this.CurrentUserSid  = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $this.CurrentUserName = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $this.TargetSid       = $this.CurrentUserSid
+        $this.TargetName      = $this.CurrentUserName
+    }
+    # METHODS: Run method
+    [Void] Run() {
+        # Create a logger object and log a process start message
+        $this.ozoLogger = (New-OZOLogger)
+        $this.ozoLogger.Write(("Process starting (" + $this.Mode + " mode)."),"Information")
+        # Try to run the steps; the finally block removes the temporary folder, which only this run created
+        Try {
+            # Determine if the environment validates
+            If ($this.ValidateEnvironment() -eq $true) {
+                # Environment validates; run the shared steps
+                $this.StepFeature()
+                $this.StepLocalGroup()
+                # Determine the mode
+                If ($this.Mode -eq "Customization") {
+                    # Customization; run the downloads before any restart, so the restart comes last
+                    $this.StepAdk()
+                    $this.StepLabResources()
+                    $this.StepEvaluationISOs()
+                } Else {
+                    # Installation; check the hand-over ISOs
+                    $this.StepCustomISOs()
+                }
+                # Run the network step, which needs Hyper-V to be running
+                $this.StepNetwork()
+                # Warn about restarts that Windows itself reports
+                $this.TestOtherPendingRestart()
+            }
+            # Determine if a restart is pending
+            If ($this.RestartPending -eq $true) {
+                # Restart is pending; offer to restart
+                $this.OfferRestart()
+            }
+            # Add the summary
+            $this.AddSummary()
+        } Finally {
+            # Remove the temporary folder
+            $this.RemoveTempDirectory()
+        }
+        # Set the exit code and log a process complete message
+        $this.ExitCode = [OZOLabPrerequisites]::GetExitCode($this.Results)
+        $this.ozoLogger.Write("Process complete.","Information")
+    }
+    # METHODS: AddResult method
+    Hidden [Void] AddResult([String]$Step,[String]$Status,[String]$Message) {
+        # Set the log level from the status
+        [String] $Level = "Information"
+        # Determine if the status is Failed or RestartRequired
+        If ($Status -eq "Failed") {
+            # Status is Failed; use the Error level
+            $Level = "Error"
+        } ElseIf ($Status -eq "RestartRequired") {
+            # Status is RestartRequired; use the Warning level
+            $Level = "Warning"
+        }
+        # Log and record the result
+        $this.ozoLogger.Write(($Step + ": " + $Status + ". " + $Message),$Level)
+        $this.Results.Add([PSCustomObject]@{
+            PSTypeName = "OZOLabPrerequisiteResult"
+            Step       = $Step
+            Status     = $Status
+            Message    = $Message
+        })
+    }
+    # METHODS: GetStatus method
+    Hidden [String] GetStatus([String]$Step) {
+        # Return the status of a step, or an empty string if it hasn't run
+        ForEach ($Result in $this.Results) {
+            # Determine if this is the step
+            If ($Result.Step -eq $Step) {
+                # Step found; return its status
+                return $Result.Status
+            }
+        }
+        return ""
+    }
+    # METHODS: ValidateEnvironment method
+    Hidden [Boolean] ValidateEnvironment() {
+        # Determine if the session is not user-interactive; the restart prompt needs a person
+        If ((Get-OZOUserInteractive) -eq $false) {
+            # Session is not user-interactive
+            $this.AddResult("Environment","Failed","Run this script in a user-interactive session.")
+            return $false
+        }
+        # Determine if an account was given; resolve it once, before any step changes anything
+        If ($this.MemberBound -eq $true) {
+            $Account = [OZOLabPrerequisites]::ResolveAccount([String]$this.Settings.Member,$Env:COMPUTERNAME)
+            # Determine if the account can't be used
+            If ([String]::IsNullOrEmpty($Account.Error) -eq $false) {
+                $this.AddResult("Environment","Failed",$Account.Error)
+                return $false
+            }
+            $this.TargetSid = $Account.Sid
+            $this.TargetName = $Account.Name
+            $this.TargetIsCurrent = ($Account.Sid -eq $this.CurrentUserSid)
+        } Else {
+            # No account given; find the desktop account, in case an administrator elevated for a standard user (over the shoulder)
+            [String] $Desktop = $this.GetDesktopSid()
+            # Determine if the desktop account differs from the account running the script
+            If ([String]::IsNullOrEmpty($Desktop) -eq $false -And $Desktop -ne $this.CurrentUserSid) {
+                $this.DesktopSid = $Desktop
+                $this.DesktopName = [OZOLabPrerequisites]::GetAccountName($Desktop)
+            }
+        }
+        # Session is user-interactive
+        $this.AddResult("Environment","Satisfied","Interactive Administrator session.")
+        return $true
+    }
+    # METHODS: GetDesktopSid method
+    Hidden [String] GetDesktopSid() {
+        # Return the owner SID of explorer.exe in this session, or an empty string when there is none; never guess
+        Try {
+            [Int32] $SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+            $Explorer = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)
+            # Determine if explorer.exe isn't running in this session
+            If ($Explorer.Count -eq 0) {
+                return ""
+            }
+            $Owner = Invoke-CimMethod -InputObject $Explorer[0] -MethodName GetOwnerSid -ErrorAction Stop
+            # Determine if the owner couldn't be read
+            If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [String]::IsNullOrEmpty([String]$Owner.Sid) -eq $true) {
+                return ""
+            }
+            return [String]$Owner.Sid
+        } Catch {
+            return ""
+        }
+    }
+    # METHODS: ResolveAccount static method
+    static [PSCustomObject] ResolveAccount([String]$Account,[String]$ComputerName) {
+        # Set up the result; the error names the forms that work
+        $Result = [PSCustomObject]@{ Sid = ""; Name = ""; Error = "" }
+        [String] $NotFound = "Unable to find the account '" + $Account + "'. Use DOMAIN\user, COMPUTER\user or a SID."
+        [String] $Text = $Account.Trim()
+        # Determine if the account is given as .\user; the account lookup doesn't accept .\, so use the computer name
+        If ($Text.StartsWith(".\")) {
+            $Text = $ComputerName + "\" + $Text.Substring(2)
+        }
+        Try {
+            # Determine if the account is given as a SID
+            If ($Text -match '^S-1-') {
+                # SID; check it before looking up its name
+                $Sid = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Text
+                [String] $Refusal = [OZOLabPrerequisites]::TestAllowedSid($Sid.Value,$Account)
+                If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+                    $Result.Error = $Refusal
+                    return $Result
+                }
+                $Result.Sid = $Sid.Value
+                $Result.Name = $Sid.Translate([System.Security.Principal.NTAccount]).Value
+            } Else {
+                # Name; look up its SID, then its full name
+                $Sid = (New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $Text).Translate([System.Security.Principal.SecurityIdentifier])
+                [String] $Refusal = [OZOLabPrerequisites]::TestAllowedSid($Sid.Value,$Account)
+                If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+                    $Result.Error = $Refusal
+                    return $Result
+                }
+                $Result.Sid = $Sid.Value
+                $Result.Name = $Sid.Translate([System.Security.Principal.NTAccount]).Value
+            }
+        } Catch {
+            $Result.Sid = ""
+            $Result.Name = ""
+            $Result.Error = $NotFound
+        }
+        return $Result
+    }
+    # METHODS: TestAllowedSid static method
+    static [String] TestAllowedSid([String]$Sid,[String]$Account) {
+        # Allow only domain or local accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-), and refuse Domain Users (513) and Domain Computers (515)
+        [String] $Refusal = "'" + $Account + "' (" + $Sid + ") isn't a single user account; well-known groups such as Everyone, Domain Users and Domain Computers can't be added. Use DOMAIN\user, COMPUTER\user or a SID."
+        If ($Sid -notmatch '^S-1-5-21-' -And $Sid -notmatch '^S-1-12-1-') {
+            return $Refusal
+        }
+        If ($Sid -match '^S-1-5-21-.*-(513|515)$') {
+            return $Refusal
+        }
+        return ""
+    }
+    # METHODS: GetAccountName static method
+    static [String] GetAccountName([String]$Sid) {
+        # Return the account name for a SID, or the SID itself when it can't be translated
+        Try {
+            return (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid).Translate([System.Security.Principal.NTAccount]).Value
+        } Catch {
+            return $Sid
+        }
+    }
+    # METHODS: GetRemovalCommand static method
+    static [String] GetRemovalCommand([String]$GroupSid,[String]$AccountName,[String]$AccountSid) {
+        # Use the SID as the member when the name won't round-trip: Microsoft Entra ID accounts, and accounts whose name couldn't be found
+        [String] $MemberText = $AccountName
+        If ($AccountSid -match '^S-1-12-1-' -Or [String]::IsNullOrEmpty($AccountName) -eq $true -Or $AccountName -eq $AccountSid) {
+            $MemberText = $AccountSid
+        }
+        return ("Remove-LocalGroupMember -SID " + $GroupSid + " -Member " + [OZOLabPrerequisites]::QuoteArgument($MemberText))
+    }
+    # METHODS: StepFeature method
+    Hidden [Void] StepFeature() {
+        # Set the step name
+        [String] $Step = "Feature"
+        # Try to find out whether this is a Windows Server edition (ProductType 2 is a domain controller, 3 is a server); Server uses the Hyper-V role instead of the client optional feature
+        Try {
+            $OperatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to read the Windows edition (" + $_.Exception.Message + ")."))
+            return
+        }
+        If ([Int32]$OperatingSystem.ProductType -ne 1) {
+            $this.StepServerFeature()
+            return
+        }
+        [String] $Name = $this.Settings.FeatureName
+        # Try to read the feature state; State is the only reliable field, because RestartRequired reads "Possible" even while Hyper-V is enabled
+        Try {
+            $Feature = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to read the " + $Name + " feature (" + $_.Exception.Message + ")."))
+            return
+        }
+        # Determine if the feature is missing
+        If ($null -eq $Feature) {
+            # Feature is missing; Get-WindowsOptionalFeature returns nothing, without an error, for a feature this edition doesn't have (Microsoft-Hyper-V-All doesn't exist on Windows Server)
+            $this.AddResult($Step,"Failed",("The " + $Name + " feature wasn't found on this edition of Windows. Hyper-V needs Windows 10 or 11 Pro, Enterprise or Education, or Windows Server."))
+            return
+        }
+        # Switch on the feature state
+        Switch ([String]$Feature.State) {
+            "Enabled" {
+                # Feature is enabled
+                $this.AddResult($Step,"Satisfied",($Name + " is enabled."))
+            }
+            "EnablePending" {
+                # Feature is enabled but waiting for a restart
+                $this.RestartPending = $true
+                $this.AddResult($Step,"RestartRequired",($Name + " is enabled and waiting for a restart."))
+            }
+            "Superseded" {
+                # Feature is replaced by a newer one; enabling it isn't possible
+                $this.AddResult($Step,"Failed",($Name + " is superseded on this edition of Windows, so it can't be enabled."))
+            }
+            {$_ -eq "Disabled" -Or $_ -eq "DisabledWithPayloadRemoved" -Or $_ -eq "PartiallyInstalled"} {
+                # Feature is disabled, or only some of its parts are enabled; enabling it with -All completes it. Determine if ShouldProcess confirms enabling it
+                If ($this.Cmdlet.ShouldProcess($Name,"Enable Windows optional feature")) {
+                    # Try to enable the feature without restarting
+                    Try {
+                        $Enabled = Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop
+                        # Determine if the feature needs a restart
+                        If ($null -ne $Enabled -And [Boolean]$Enabled.RestartNeeded -eq $true) {
+                            # Feature needs a restart
+                            $this.RestartPending = $true
+                            $this.AddResult($Step,"RestartRequired",("Enabled " + $Name + "; a restart is needed to finish."))
+                        } Else {
+                            # Feature is ready
+                            $this.AddResult($Step,"Changed",("Enabled " + $Name + "."))
+                        }
+                    } Catch {
+                        [String] $Advice = " Enable it manually, restart, and run this script again."
+                        # Determine if Windows servicing has a restart pending; DISM refuses new changes then (0x800f082f)
+                        If ($this.TestPendingRestartKey() -eq $true) {
+                            $Advice = " Windows has a restart pending from other updates: restart first, then run this script again."
+                        }
+                        $this.AddResult($Step,"Failed",("Unable to enable " + $Name + " (" + $_.Exception.Message + ")." + $Advice))
+                    }
+                } Else {
+                    # ShouldProcess does not confirm
+                    $this.AddResult($Step,"Declined",("Would enable " + $Name + "."))
+                }
+            }
+            default {
+                # State is unexpected
+                $this.AddResult($Step,"Failed",($Name + " is in the unexpected state '" + [String]$Feature.State + "'."))
+            }
+        }
+    }
+    # METHODS: StepServerFeature method
+    Hidden [Void] StepServerFeature() {
+        # Set the step name and role name; on Windows Server the role is Hyper-V, unless -FeatureName was given
+        [String] $Step = "Feature"
+        [String] $Name = "Hyper-V"
+        If ($this.FeatureNameBound -eq $true) {
+            $Name = $this.Settings.FeatureName
+        }
+        # Try to read the role; Get-WindowsFeature -Name treats the name as a wildcard pattern, so keep only the exact name
+        Try {
+            $Feature = @(Get-WindowsFeature -Name $Name -ErrorAction Stop | Where-Object { [String]$_.Name -eq $Name })
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to read the " + $Name + " role (" + $_.Exception.Message + ")."))
+            return
+        }
+        # Determine if the role is missing
+        If ($Feature.Count -eq 0) {
+            $this.AddResult($Step,"Failed",("The " + $Name + " role wasn't found on this edition of Windows Server."))
+            return
+        }
+        # Switch on the install state
+        Switch ([String]$Feature[0].InstallState) {
+            "Installed" {
+                $this.AddResult($Step,"Satisfied",("The " + $Name + " role is installed."))
+            }
+            "InstallPending" {
+                # Role is installed but waiting for a restart
+                $this.RestartPending = $true
+                $this.AddResult($Step,"RestartRequired",("The " + $Name + " role is installed and waiting for a restart."))
+            }
+            {$_ -eq "Available" -Or $_ -eq "Removed"} {
+                # Role is not installed; determine if ShouldProcess confirms installing it, without an automatic restart
+                If ($this.Cmdlet.ShouldProcess($Name,"Install Windows Server role with its management tools")) {
+                    Try {
+                        $Installed = Install-WindowsFeature -Name $Name -IncludeManagementTools -ErrorAction Stop
+                        # Determine if the installation failed
+                        If ($null -eq $Installed -Or [Boolean]$Installed.Success -eq $false) {
+                            [String] $Code = ""
+                            If ($null -ne $Installed) { $Code = " (exit code " + [String]$Installed.ExitCode + ")" }
+                            $this.AddResult($Step,"Failed",("Unable to install the " + $Name + " role" + $Code + ". Install it with Server Manager, restart, and run this script again."))
+                        } ElseIf ([String]$Installed.RestartNeeded -eq "Yes") {
+                            $this.RestartPending = $true
+                            $this.AddResult($Step,"RestartRequired",("Installed the " + $Name + " role; a restart is needed to finish."))
+                        } Else {
+                            $this.AddResult($Step,"Changed",("Installed the " + $Name + " role."))
+                        }
+                    } Catch {
+                        $this.AddResult($Step,"Failed",("Unable to install the " + $Name + " role (" + $_.Exception.Message + "). Install it with Server Manager, restart, and run this script again."))
+                    }
+                } Else {
+                    $this.AddResult($Step,"Declined",("Would install the " + $Name + " role."))
+                }
+            }
+            default {
+                $this.AddResult($Step,"Failed",("The " + $Name + " role is in the unexpected state '" + [String]$Feature[0].InstallState + "'."))
+            }
+        }
+    }
+    # METHODS: StepLocalGroup method
+    Hidden [Void] StepLocalGroup() {
+        # Set the step name
+        [String] $Step = "LocalGroup"
+        # Determine if joining the group is turned off
+        If ($this.JoinLocalGroup -eq $false) {
+            # Joining is turned off
+            $this.AddResult($Step,"Skipped",("Not adding " + $this.TargetName + " to the Hyper-V Administrators group."))
+            return
+        }
+        [String] $Group = $this.Settings.LocalGroup
+        # Try to get the group by SID or by name
+        Try {
+            # Determine if the group is given as a SID
+            If ($Group -match '^S-1-') {
+                # Group is a SID
+                $GroupObject = Get-LocalGroup -SID $Group -ErrorAction Stop
+            } Else {
+                # Group is a name
+                $GroupObject = Get-LocalGroup -Name $Group -ErrorAction Stop
+            }
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to find the local group '" + $Group + "' (" + $_.Exception.Message + ")."))
+            return
+        }
+        [String] $GroupName = $GroupObject.Name
+        [String] $GroupSid = [String]$GroupObject.SID
+        # Try to list the members; Get-LocalGroupMember fails on groups with orphaned SIDs, so fall back to adding and treating "already a member" as success
+        [Boolean] $Listed = $false
+        [String[]] $MemberSids = @()
+        Try {
+            $MemberSids = @(Get-LocalGroupMember -Group $GroupObject -ErrorAction Stop | ForEach-Object { [String]$_.SID })
+            $Listed = $true
+        } Catch {
+            $this.ozoLogger.Write(("Unable to list the members of " + $GroupName + " (" + $_.Exception.Message + "); trying to add the account instead."),"Information")
+        }
+        # Determine if the desktop is signed in as another account than the one running the script, and no account was given
+        If ([String]::IsNullOrEmpty($this.DesktopSid) -eq $false) {
+            [String] $Hint = "Your desktop is signed in as " + $this.DesktopName + "; to add that account instead, run again with -Member " + [OZOLabPrerequisites]::QuoteArgument($this.DesktopName) + "."
+            # Determine if the desktop account is already a member; this is the rerun after a restart, so don't ask again
+            If ($Listed -eq $true -And $MemberSids -contains $this.DesktopSid) {
+                $this.SetTarget($this.DesktopSid,$this.DesktopName)
+            } ElseIf ($Listed -eq $true -And $MemberSids -contains $this.CurrentUserSid) {
+                # The running account is already a member, as chosen on an earlier run; don't ask again, but say how to add the desktop account
+                $this.ozoLogger.Write($Hint,"Information")
+            } ElseIf ($this.WhatIfMode -eq $true) {
+                # -WhatIf; never ask
+                $this.AddResult($Step,"Declined",("Would add " + $this.CurrentUserName + " to " + $GroupName + ". " + $Hint))
+                return
+            } Else {
+                # Ask which account to add, unless the session can't prompt
+                [String] $Answer = ""
+                If ($this.NonInteractive -eq $false) {
+                    $this.ozoLogger.Write(("This script is running as " + $this.CurrentUserName + ", but your desktop is signed in as " + $this.DesktopName + ". Add " + $this.DesktopName + " to " + $GroupName + "? Y adds " + $this.DesktopName + ", so it can use Hyper-V without elevating; N adds " + $this.CurrentUserName + " instead."),"Information")
+                    Try {
+                        $Answer = Get-OZOYesNo
+                    } Catch {
+                        $Answer = ""
+                    }
+                }
+                # Determine the answer
+                If ($Answer -eq "y") {
+                    $this.SetTarget($this.DesktopSid,$this.DesktopName)
+                } ElseIf ($Answer -eq "n") {
+                    $this.ozoLogger.Write(($this.DesktopName + " will still need to elevate to use Hyper-V Manager and the lab scripts."),"Information")
+                } Else {
+                    # The session can't prompt; add the running account, as without a desktop account, and say how to add the desktop account
+                    $this.ozoLogger.Write(("Unable to ask which account to add, so adding " + $this.CurrentUserName + ". " + $Hint),"Information")
+                }
+            }
+        }
+        # Set the removal command for the target account
+        [String] $Removal = [OZOLabPrerequisites]::GetRemovalCommand($GroupSid,$this.TargetName,$this.TargetSid)
+        # Determine if the target account is a member
+        If ($Listed -eq $true -And $MemberSids -contains $this.TargetSid) {
+            $this.GroupRemovalCommand = $Removal
+            $this.AddResult($Step,"Satisfied",($this.TargetName + " is a member of " + $GroupName + "."))
+            return
+        }
+        # Warn about what the membership grants, unless the target is the elevated account running the script, which is an administrator by definition
+        If ($this.TargetIsCurrent -eq $false) {
+            $this.WarnLocalGroupPrivilege($GroupName)
+        }
+        # Determine if ShouldProcess confirms adding the account
+        If ($this.Cmdlet.ShouldProcess($GroupName,("Add " + $this.TargetName + " to the local group"))) {
+            # Try to add the account by SID
+            Try {
+                Add-LocalGroupMember -Group $GroupObject -Member $this.TargetSid -Confirm:$false -ErrorAction Stop
+                $this.GroupRemovalCommand = $Removal
+                $this.AddResult($Step,"Changed",("Added " + $this.TargetName + " to " + $GroupName + ". " + $this.TargetName + " must sign out and back in for it to take effect."))
+            } Catch {
+                # Determine if the account was already a member
+                If ($_.Exception.GetType().Name -eq "MemberExistsException" -Or [String]$_.FullyQualifiedErrorId -like "MemberExists*") {
+                    $this.GroupRemovalCommand = $Removal
+                    $this.AddResult($Step,"Satisfied",($this.TargetName + " is a member of " + $GroupName + "."))
+                } Else {
+                    $this.AddResult($Step,"Failed",("Unable to add " + $this.TargetName + " to " + $GroupName + " (" + $_.Exception.Message + "). Add it manually; " + $this.TargetName + " must then sign out and back in."))
+                }
+            }
+        } Else {
+            # ShouldProcess does not confirm
+            $this.AddResult($Step,"Declined",("Would add " + $this.TargetName + " to " + $GroupName + "."))
+        }
+    }
+    # METHODS: SetTarget method
+    Hidden [Void] SetTarget([String]$Sid,[String]$Name) {
+        # Make another account the one to add
+        $this.TargetSid = $Sid
+        $this.TargetName = $Name
+        $this.TargetIsCurrent = ($Sid -eq $this.CurrentUserSid)
+    }
+    # METHODS: WarnLocalGroupPrivilege method
+    Hidden [Void] WarnLocalGroupPrivilege([String]$GroupName) {
+        # Set the warning text
+        [String] $Risk = $GroupName + " membership is close to full administrator access to this computer: anything running as " + $this.TargetName + " can use Hyper-V to take control of it. Remove it when you've finished with the lab (command in the summary)."
+        # Determine whether the account is a local administrator
+        [String] $Membership = $this.GetAdministratorMembership()
+        If ($Membership -eq "No") {
+            # Account is not an administrator
+            $this.ozoLogger.Write(($this.TargetName + " isn't a local administrator. " + $Risk),"Warning")
+        } ElseIf ($Membership -ne "Yes") {
+            # Membership can't be determined; say so rather than guess
+            $this.ozoLogger.Write(("Unable to determine whether " + $this.TargetName + " is a local administrator (" + $Membership + "). " + $Risk),"Warning")
+        }
+    }
+    # METHODS: GetAdministratorMembership method
+    Hidden [String] GetAdministratorMembership() {
+        # Return Yes when the account is a direct member of Administrators, No when it is not and no group could add it, or the reason it can't be determined
+        Try {
+            $Members = @(Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction Stop)
+        } Catch {
+            return ("the Administrators group can't be listed: " + $_.Exception.Message)
+        }
+        # Determine if the account is a direct member
+        If (@($Members | ForEach-Object { [String]$_.SID }) -contains $this.TargetSid) {
+            return "Yes"
+        }
+        # Determine if a group is a member; the account may belong to it, which can't be resolved reliably for domain groups
+        [String[]] $Groups = @($Members | Where-Object { [String]$_.ObjectClass -eq "Group" } | ForEach-Object { [String]$_.Name })
+        If ($Groups.Count -gt 0) {
+            return ("it may be a member through " + ($Groups -join ", "))
+        }
+        return "No"
+    }
+    # METHODS: StepAdk method
+    Hidden [Void] StepAdk() {
+        # Set the step name and paths
+        [String] $Step = "ADK"
+        [String] $Oscdimg = $this.Settings.OscdimgExePath
+        [String] $Sim = $this.Settings.SimExePath
+        # Determine if both tools are present
+        If ((Test-Path -LiteralPath $Oscdimg -PathType Leaf) -eq $true -And (Test-Path -LiteralPath $Sim -PathType Leaf) -eq $true) {
+            # Tools are present
+            $this.AddResult($Step,"Satisfied","The Windows ADK Deployment Tools are installed.")
+            return
+        }
+        # Determine if ShouldProcess does not confirm the installation
+        If ($this.Cmdlet.ShouldProcess("Windows ADK Deployment Tools","Download and install")) {
+            # Try to download, verify and install
+            Try {
+                # Set the installer path; by default, a temporary folder that only administrators can change
+                [String] $Installer = $this.Settings.WinAdkPath
+                # Determine if no path was given
+                If ([String]::IsNullOrEmpty($Installer) -eq $true) {
+                    # No path; use the temporary folder
+                    $Installer = Join-Path -Path $this.GetTempDirectory() -ChildPath "adksetup.exe"
+                }
+                $this.ozoLogger.Write("Downloading the Windows ADK installer.","Information")
+                $this.InvokeDownload($this.Settings.WinAdkFileUri,$Installer,"")
+                # Determine if the installer is not the Windows ADK signed by Microsoft; never run it if not
+                [String] $Refusal = $this.TestAdkInstaller($Installer)
+                If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+                    # Installer refused
+                    $this.AddResult($Step,"Failed",("Refused to run the downloaded installer: " + $Refusal + " Download the Windows ADK from " + $this.AdkLearnURL + ", install its Deployment Tools, and run this script again."))
+                    return
+                }
+                # Start the installer
+                $this.ozoLogger.Write(("Installing the Windows ADK Deployment Tools; this can take up to " + $this.AdkTimeoutMinutes + " minutes."),"Information")
+                $Process = Start-Process -FilePath $Installer -ArgumentList @("/quiet","/norestart","/features","OptionId.DeploymentTools") -PassThru -ErrorAction Stop
+                # Read the handle, so the exit code is kept after the process ends
+                $null = $Process.Handle
+                # Determine if the installer did not finish in time
+                If ($Process.WaitForExit($this.AdkTimeoutMinutes * 60000) -eq $false) {
+                    # Installer did not finish; try to stop it
+                    Try { $Process.Kill() } Catch { $this.ozoLogger.Write(("Unable to stop the ADK installer (" + $_.Exception.Message + ")."),"Warning") }
+                    $this.AddResult($Step,"Failed",("The ADK installer did not finish within " + $this.AdkTimeoutMinutes + " minutes. Install the Deployment Tools from " + $this.AdkLearnURL + ", and run this script again."))
+                    return
+                }
+                [Int32] $Code = $Process.ExitCode
+                # Determine if the exit code is a failure; 0 is success and 3010 is success with a restart needed
+                If ($Code -ne 0 -And $Code -ne 3010) {
+                    # Exit code is a failure
+                    $this.AddResult($Step,"Failed",("The ADK installer failed with exit code " + $Code + ". Install the Deployment Tools from " + $this.AdkLearnURL + ", and run this script again."))
+                    return
+                }
+                # Determine if the tools are still missing
+                If ((Test-Path -LiteralPath $Oscdimg -PathType Leaf) -eq $false -Or (Test-Path -LiteralPath $Sim -PathType Leaf) -eq $false) {
+                    # Tools are missing
+                    $this.AddResult($Step,"Failed",("The ADK installer finished, but '" + $Oscdimg + "' or '" + $Sim + "' is missing."))
+                    return
+                }
+                # Determine if the installer asked for a restart
+                If ($Code -eq 3010) {
+                    # Restart needed
+                    $this.RestartPending = $true
+                    $this.AddResult($Step,"RestartRequired","Installed the Windows ADK Deployment Tools; the installer asks for a restart.")
+                } Else {
+                    $this.AddResult($Step,"Changed","Installed the Windows ADK Deployment Tools.")
+                }
+            } Catch {
+                $this.AddResult($Step,"Failed",("Unable to download or install the Windows ADK (" + $_.Exception.Message + "). Install its Deployment Tools from " + $this.AdkLearnURL + ", and run this script again."))
+            }
+        } Else {
+            # ShouldProcess does not confirm
+            $this.AddResult($Step,"Declined","Would download and install the Windows ADK Deployment Tools.")
+        }
+    }
+    # METHODS: TestAdkInstaller method
+    Hidden [String] TestAdkInstaller([String]$Path) {
+        # Get the signature; Status is Valid only when the signature and its chain are trusted
+        $Signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+        # Determine if the signature is not valid
+        If ([String]$Signature.Status -ne "Valid") {
+            return ("its Authenticode signature is " + [String]$Signature.Status + ".")
+        }
+        # Determine if the signer or issuer is not Microsoft Corporation
+        [String] $Subject = $Signature.SignerCertificate.Subject
+        [String] $Issuer = $Signature.SignerCertificate.Issuer
+        If ($Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)' -Or $Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)' -Or $Issuer -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+            return ("it is signed by '" + $Subject + "', not Microsoft Corporation.")
+        }
+        # Determine if the product is not the Windows ADK; the old link now serves the Windows Driver Kit, which is also signed by Microsoft
+        [String] $Product = (Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.ProductName
+        If ($Product -notmatch '^Windows Assessment and Deployment Kit') {
+            return ("its product name is '" + $Product + "', not 'Windows Assessment and Deployment Kit'.")
+        }
+        # Installer is acceptable
+        return ""
+    }
+    # METHODS: StepLabResources method
+    Hidden [Void] StepLabResources() {
+        # Set the step name and path
+        [String] $Step = "LabResources"
+        [String] $LabPath = $this.Settings.LabPath
+        # Determine if the default path is used and the legacy folder exists
+        [String] $LegacyPath = Join-Path -Path $Env:SystemDrive -ChildPath "ozo-ad-lab"
+        If ($this.LabPathBound -eq $false -And (Test-Path -LiteralPath $LegacyPath -PathType Container) -eq $true) {
+            # Legacy folder exists; warn only, because it may hold ISOs the operator wants to keep
+            $this.ozoLogger.Write(("Found the older folder '" + $LegacyPath + "'. This version uses '" + $LabPath + "' and doesn't change or use the older folder; remove it when you no longer need it."),"Warning")
+        }
+        # Determine if the path is a file
+        If ((Test-Path -LiteralPath $LabPath -PathType Leaf) -eq $true) {
+            $this.AddResult($Step,"Failed",("'" + $LabPath + "' is a file. Remove it, or choose another -LabPath."))
+            return
+        }
+        # Determine if the folder exists
+        If ((Test-Path -LiteralPath $LabPath -PathType Container) -eq $true) {
+            # Folder exists; determine if it is incomplete
+            [String[]] $Missing = $this.GetMissingLabItems($LabPath)
+            If ($Missing.Count -gt 0) {
+                $this.AddResult($Step,"Failed",("'" + $LabPath + "' is incomplete (missing " + ($Missing -join ", ") + "). Remove or rename it, and run this script again."))
+                return
+            }
+            # Folder is complete; make sure only administrators can change it
+            $this.EnsureLabAcl($Step,$LabPath)
+            return
+        }
+        # Determine if ShouldProcess confirms downloading the release
+        If ($this.Cmdlet.ShouldProcess($LabPath,"Download and extract the OZO Lab release")) {
+            # Set the staging folder beside the target, so the final move is a rename on the same volume
+            [String] $Staging = Join-Path -Path (Split-Path -Path $LabPath -Parent) -ChildPath ((Split-Path -Path $LabPath -Leaf) + "." + [Guid]::NewGuid().Guid.Substring(0,8) + ".partial")
+            [Boolean] $StagingCreated = $false
+            # Try to download, extract and move the release into place
+            Try {
+                # Get the release and its zipball URL
+                $Release = Invoke-RestMethod -Uri $this.Settings.LabReleaseUri -ErrorAction Stop
+                $ZipProperty = $Release.PSObject.Properties["zipball_url"]
+                # Determine if the release has no zipball URL
+                If ($null -eq $ZipProperty -Or [String]::IsNullOrEmpty([String]$ZipProperty.Value)) {
+                    throw ("the release at '" + $this.Settings.LabReleaseUri + "' has no zipball_url")
+                }
+                # Set the archive path; by default, in the temporary folder
+                [String] $ZipPath = $this.Settings.LabZipPath
+                [Boolean] $ZipInTemp = [String]::IsNullOrEmpty($ZipPath)
+                # Determine if the archive goes in the temporary folder
+                If ($ZipInTemp -eq $true) {
+                    $ZipPath = Join-Path -Path $this.GetTempDirectory() -ChildPath "ozo-lab.zip"
+                }
+                $this.ozoLogger.Write("Downloading the OZO Lab release.","Information")
+                $this.InvokeDownload([String]$ZipProperty.Value,$ZipPath,"")
+                # Expand the archive into a new folder inside the temporary folder
+                [String] $Extract = Join-Path -Path $this.GetTempDirectory() -ChildPath "extract"
+                $null = New-Item -ItemType Directory -Path $Extract -Confirm:$false -ErrorAction Stop
+                Expand-Archive -LiteralPath $ZipPath -DestinationPath $Extract -Confirm:$false -ErrorAction Stop
+                # Determine if the archive was saved outside the temporary folder
+                If ($ZipInTemp -eq $false) {
+                    # Archive was saved where the operator asked; remove it, as earlier versions did
+                    Remove-Item -LiteralPath $ZipPath -Force -Confirm:$false -ErrorAction Stop
+                }
+                # Determine if the archive does not hold exactly one top-level folder
+                $Top = @(Get-ChildItem -LiteralPath $Extract -Force -ErrorAction Stop)
+                If ($Top.Count -ne 1 -Or $Top[0].PSIsContainer -eq $false) {
+                    throw "the release archive doesn't hold exactly one top-level folder"
+                }
+                # Determine if the folder name is unexpected; GitHub names it after the repository, which was renamed once
+                If ($Top[0].Name -notmatch '^onezeroone-dev-OZO-(AD-)?Lab-[0-9a-f]{7,40}$') {
+                    $this.ozoLogger.Write(("The release archive's folder is named '" + $Top[0].Name + "', not onezeroone-dev-OZO-Lab-<commit>; continuing."),"Warning")
+                }
+                # Create the staging folder for administrators only, and copy the release into it
+                $this.NewSecureDirectory($Staging)
+                $StagingCreated = $true
+                ForEach ($Item in @(Get-ChildItem -LiteralPath $Top[0].FullName -Force -ErrorAction Stop)) {
+                    Copy-Item -LiteralPath $Item.FullName -Destination $Staging -Recurse -Force -Confirm:$false -ErrorAction Stop
+                }
+                # Create the empty folders that the ISO customization needs
+                ForEach ($Folder in @("ISO","Mount")) {
+                    [String] $FolderPath = Join-Path -Path $Staging -ChildPath $Folder
+                    # Determine if the folder is missing
+                    If ((Test-Path -LiteralPath $FolderPath -PathType Container) -eq $false) {
+                        $null = New-Item -ItemType Directory -Path $FolderPath -Confirm:$false -ErrorAction Stop
+                    }
+                }
+                # Determine if the release is incomplete
+                [String[]] $Missing = $this.GetMissingLabItems($Staging)
+                If ($Missing.Count -gt 0) {
+                    throw ("the release is missing " + ($Missing -join ", "))
+                }
+                # Move the staging folder into place
+                Move-Item -LiteralPath $Staging -Destination $LabPath -Confirm:$false -ErrorAction Stop
+                $StagingCreated = $false
+                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'."))
+            } Catch {
+                $this.AddResult($Step,"Failed",("Unable to download or extract the OZO Lab release (" + $_.Exception.Message + "). Check your internet connection and run this script again."))
+            } Finally {
+                # Determine if the staging folder is left over; it is this run's, so it is safe to remove
+                If ($StagingCreated -eq $true -And (Test-Path -LiteralPath $Staging) -eq $true) {
+                    Remove-Item -LiteralPath $Staging -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+                }
+            }
+        } Else {
+            # ShouldProcess does not confirm
+            $this.AddResult($Step,"Declined",("Would download and extract the OZO Lab release to '" + $LabPath + "'."))
+        }
+    }
+    # METHODS: GetMissingLabItems method
+    Hidden [String[]] GetMissingLabItems([String]$Path) {
+        # Return the folders the ISO customization needs that are missing
+        [System.Collections.Generic.List[String]] $Missing = @()
+        ForEach ($Item in @("Builds\Client","Builds\Server","WIM\Windows Client","WIM\Windows Server","ISO","Mount")) {
+            # Determine if the folder is missing
+            If ((Test-Path -LiteralPath (Join-Path -Path $Path -ChildPath $Item) -PathType Container) -eq $false) {
+                $Missing.Add($Item)
+            }
+        }
+        return $Missing.ToArray()
+    }
+    # METHODS: EnsureLabAcl method
+    Hidden [Void] EnsureLabAcl([String]$Step,[String]$LabPath) {
+        # Try to read the folder's access control list
+        Try {
+            $Acl = Get-Acl -LiteralPath $LabPath -ErrorAction Stop
+            # Determine if only administrators and SYSTEM have access
+            If ([OZOLabPrerequisites]::TestAdminOnlyAcl($Acl) -eq $true) {
+                $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
+                return
+            }
+            # Determine if ShouldProcess confirms restricting the folder
+            If ($this.Cmdlet.ShouldProcess($LabPath,"Restrict access to administrators")) {
+                Set-Acl -LiteralPath $LabPath -AclObject ([OZOLabPrerequisites]::NewAdminOnlySecurity()) -Confirm:$false -ErrorAction Stop
+                $this.AddResult($Step,"Changed",("'" + $LabPath + "' is complete; restricted it to administrators."))
+            } Else {
+                $this.AddResult($Step,"Declined",("'" + $LabPath + "' is complete; would restrict it to administrators."))
+            }
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to restrict '" + $LabPath + "' to administrators (" + $_.Exception.Message + ")."))
+        }
+    }
+    # METHODS: StepEvaluationISOs method
+    Hidden [Void] StepEvaluationISOs() {
+        # Set the step name
+        [String] $Step = "EvaluationISOs"
+        # Determine if the lab folder is not ready
+        If (@("Satisfied","Changed") -notcontains $this.GetStatus("LabResources")) {
+            $this.AddResult($Step,"Skipped","The OZO Lab release must be extracted first.")
+            return
+        }
+        [String] $IsoDir = Join-Path -Path $this.Settings.LabPath -ChildPath "ISO"
+        [System.Collections.Generic.List[String]] $Downloaded = @()
+        [System.Collections.Generic.List[String]] $Present = @()
+        [System.Collections.Generic.List[String]] $Problems = @()
+        [Boolean] $Declined = $false
+        # Iterate over the ISOs in name order
+        ForEach ($Name in @($this.Settings.EvaluationISOs.Keys | Sort-Object)) {
+            [String] $Target = Join-Path -Path $IsoDir -ChildPath $Name
+            # Determine if the ISO is already there
+            If ((Test-Path -LiteralPath $Target -PathType Leaf) -eq $true) {
+                $Present.Add($Name)
+                continue
+            }
+            # Read the source: a URI, or a hashtable with Uri and Sha256
+            $Source = $this.Settings.EvaluationISOs[$Name]
+            [String] $Uri = ""
+            [String] $Sha256 = ""
+            # Determine if the source is a dictionary
+            If ($Source -is [System.Collections.IDictionary]) {
+                $Uri = [String]$Source["Uri"]
+                $Sha256 = [String]$Source["Sha256"]
+            } Else {
+                $Uri = [String]$Source
+            }
+            # Determine if the source has no URI
+            If ([String]::IsNullOrEmpty($Uri) -eq $true) {
+                $Problems.Add(($Name + ": no URI"))
+                continue
+            }
+            # Determine if ShouldProcess confirms the download
+            If ($this.Cmdlet.ShouldProcess($Target,"Download evaluation ISO")) {
+                # Try to download the ISO
+                Try {
+                    $this.ozoLogger.Write(("Downloading " + $Name + "; this can take a long time."),"Information")
+                    $this.InvokeDownload($Uri,$Target,$Sha256)
+                    $Downloaded.Add($Name)
+                } Catch {
+                    $Problems.Add(($Name + ": " + $_.Exception.Message))
+                }
+            } Else {
+                $Declined = $true
+            }
+        }
+        # Determine the outcome
+        If ($Problems.Count -gt 0) {
+            $this.AddResult($Step,"Failed",("Unable to download " + ($Problems -join "; ") + ". Download the ISOs manually into '" + $IsoDir + "' with these names, or run this script again."))
+        } ElseIf ($Declined -eq $true) {
+            $this.AddResult($Step,"Declined",("Would download the evaluation ISOs into '" + $IsoDir + "'."))
+        } ElseIf ($Downloaded.Count -gt 0) {
+            $this.AddResult($Step,"Changed",("Downloaded " + ($Downloaded -join ", ") + "."))
+        } Else {
+            $this.AddResult($Step,"Satisfied",("The evaluation ISOs are in '" + $IsoDir + "'."))
+        }
+    }
+    # METHODS: StepCustomISOs method
+    Hidden [Void] StepCustomISOs() {
+        # Set the step name and find the missing ISOs
+        [String] $Step = "CustomISOs"
+        [String[]] $Missing = @($this.Settings.CustomISOPaths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
+        # Determine if any ISO is missing
+        If ($Missing.Count -gt 0) {
+            $this.AddResult($Step,"Failed",("Missing the custom ISOs " + ($Missing -join ", ") + ". Get them from whoever built them with ozo-ad-lab-customize-isos, put them there or pass -CustomISOPaths, and run this script again."))
+        } Else {
+            $this.AddResult($Step,"Satisfied","The custom ISOs are present.")
+        }
+    }
+    # METHODS: StepNetwork method
+    Hidden [Void] StepNetwork() {
+        # Set the step name
+        [String] $Step = "Network"
+        # Determine if a restart is pending; Hyper-V isn't running until then
+        If ($this.RestartPending -eq $true) {
+            $this.AddResult($Step,"Skipped","The lab network is created after the restart.")
+            return
+        }
+        # Determine if the feature is not ready
+        If (@("Satisfied","Changed") -notcontains $this.GetStatus("Feature")) {
+            $this.AddResult($Step,"Skipped","Hyper-V must be enabled first.")
+            return
+        }
+        # Try to check and create the switch, host address and NAT
+        Try {
+            # Determine if the Hyper-V Virtual Machine Management service is not running
+            $Service = Get-Service -Name "vmms" -ErrorAction Stop
+            If ([String]$Service.Status -ne "Running") {
+                $this.AddResult($Step,"Failed",("The Hyper-V Virtual Machine Management service (vmms) is " + [String]$Service.Status + ". Restart the computer, or start the service, and run this script again."))
+                return
+            }
+            # Determine if the hypervisor is not running; the feature can be Enabled while virtualization is off in the firmware, or on a VM without nested virtualization
+            $ComputerSystem = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+            If ([Boolean]$ComputerSystem.HypervisorPresent -ne $true) {
+                $this.AddResult($Step,"Failed","Hyper-V is enabled, but the hypervisor isn't running. Turn on virtualization in the firmware (or nested virtualization, on a VM), restart, and run this script again.")
+                return
+            }
+            # Read the switches and NATs, and resolve which to use
+            $Switches = @(Get-VMSwitch -ErrorAction Stop | ForEach-Object { [PSCustomObject]@{ Name = [String]$_.Name; SwitchType = [String]$_.SwitchType } })
+            $Nats = @(Get-NetNat -ErrorAction Stop | ForEach-Object { [PSCustomObject]@{ Name = [String]$_.Name; Prefix = [String]$_.InternalIPInterfaceAddressPrefix } })
+            [String] $Explicit = ""
+            # Determine if a switch name was given
+            If ($this.SwitchNameBound -eq $true) {
+                $Explicit = $this.Settings.InternalSwitchName
+            }
+            [String] $Prefix = $this.Settings.Subnet + "/" + $this.Settings.PrefixLength
+            $Plan = [OZOLabPrerequisites]::ResolveNetwork($Explicit,$Switches,$Nats,$Prefix,$this.DefaultSwitchName,$this.LegacySwitchName)
+            # Determine if the plan has an error
+            If ([String]::IsNullOrEmpty($Plan.Error) -eq $false) {
+                $this.AddResult($Step,"Failed",$Plan.Error)
+                return
+            }
+            # Log the plan's notes
+            ForEach ($Note in $Plan.Notes) {
+                $this.ozoLogger.Write($Note,"Information")
+            }
+            [System.Collections.Generic.List[String]] $Changes = @()
+            [System.Collections.Generic.List[String]] $Would = @()
+            # Determine if the switch must be created
+            If ($Plan.SwitchExists -eq $false) {
+                # Determine if ShouldProcess confirms creating it
+                If ($this.Cmdlet.ShouldProcess($Plan.SwitchName,"Create internal Hyper-V switch")) {
+                    $null = New-VMSwitch -Name $Plan.SwitchName -SwitchType Internal -Confirm:$false -ErrorAction Stop
+                    $Changes.Add(("created the switch '" + $Plan.SwitchName + "'"))
+                } Else {
+                    $Would.Add(("create the switch '" + $Plan.SwitchName + "'"))
+                }
+            }
+            # Determine if the switch exists now; set the host address on its adapter, even when the switch already existed
+            If ($Would.Count -eq 0) {
+                [String] $AdapterName = "vEthernet (" + $Plan.SwitchName + ")"
+                $Adapter = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Name -eq $AdapterName })
+                # Determine if the adapter is missing
+                If ($Adapter.Count -eq 0) {
+                    $this.AddResult($Step,"Failed",("The host adapter '" + $AdapterName + "' was not found."))
+                    return
+                }
+                [Int32] $Index = $Adapter[0].ifIndex
+                $Addresses = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -eq $this.Settings.InternalIP })
+                $OnAdapter = @($Addresses | Where-Object { $_.InterfaceIndex -eq $Index })
+                $Elsewhere = @($Addresses | Where-Object { $_.InterfaceIndex -ne $Index })
+                # Determine where the address is
+                If ($OnAdapter.Count -gt 0) {
+                    # Address is on the adapter; determine if its prefix length is wrong
+                    If ([Int32]$OnAdapter[0].PrefixLength -ne $this.Settings.PrefixLength) {
+                        $this.AddResult($Step,"Failed",($this.Settings.InternalIP + " is on '" + $AdapterName + "' with prefix length " + $OnAdapter[0].PrefixLength + ", not " + $this.Settings.PrefixLength + ". Correct it, and run this script again."))
+                        return
+                    }
+                } ElseIf ($Elsewhere.Count -gt 0) {
+                    $this.AddResult($Step,"Failed",($this.Settings.InternalIP + " is already used by another adapter (interface index " + $Elsewhere[0].InterfaceIndex + ")."))
+                    return
+                } ElseIf ($this.Cmdlet.ShouldProcess($AdapterName,("Set the address " + $this.Settings.InternalIP + "/" + $this.Settings.PrefixLength))) {
+                    $null = New-NetIPAddress -IPAddress $this.Settings.InternalIP -PrefixLength $this.Settings.PrefixLength -InterfaceIndex $Index -Confirm:$false -ErrorAction Stop
+                    $Changes.Add(("set " + $this.Settings.InternalIP + "/" + $this.Settings.PrefixLength + " on '" + $AdapterName + "'"))
+                } Else {
+                    $Would.Add(("set " + $this.Settings.InternalIP + "/" + $this.Settings.PrefixLength + " on '" + $AdapterName + "'"))
+                }
+            } Else {
+                $Would.Add(("set " + $this.Settings.InternalIP + "/" + $this.Settings.PrefixLength + " on the new switch's adapter"))
+            }
+            # Determine if the NAT must be created
+            If ($Plan.NatExists -eq $false) {
+                # Determine if ShouldProcess confirms creating it
+                If ($this.Cmdlet.ShouldProcess($Plan.NatName,("Create NAT for " + $Prefix))) {
+                    # Try to create the NAT; Windows has historically allowed one NAT per host
+                    Try {
+                        $null = New-NetNat -Name $Plan.NatName -InternalIPInterfaceAddressPrefix $Prefix -Confirm:$false -ErrorAction Stop
+                        $Changes.Add(("created the NAT '" + $Plan.NatName + "'"))
+                    } Catch {
+                        [String] $Foreign = ""
+                        # Determine if other NATs exist
+                        If ($Plan.ForeignNats.Count -gt 0) {
+                            $Foreign = " Other NATs on this host: " + ($Plan.ForeignNats -join ", ") + "; Windows may allow only one."
+                        }
+                        $this.AddResult($Step,"Failed",("Unable to create the NAT '" + $Plan.NatName + "' (" + $_.Exception.Message + ")." + $Foreign))
+                        return
+                    }
+                } Else {
+                    $Would.Add(("create the NAT '" + $Plan.NatName + "'"))
+                }
+            }
+            # Determine the outcome
+            If ($Would.Count -gt 0) {
+                $this.AddResult($Step,"Declined",("Would " + ($Would -join ", ") + "."))
+            } ElseIf ($Changes.Count -gt 0) {
+                $this.AddResult($Step,"Changed",(("Switch '" + $Plan.SwitchName + "': ") + ($Changes -join ", ") + "."))
+            } Else {
+                $this.AddResult($Step,"Satisfied",("The switch '" + $Plan.SwitchName + "', the address " + $this.Settings.InternalIP + "/" + $this.Settings.PrefixLength + " and the NAT '" + $Plan.NatName + "' for " + $Prefix + " are in place."))
+            }
+        } Catch {
+            $this.AddResult($Step,"Failed",("Unable to set up the lab network (" + $_.Exception.Message + "). If you were just added to Hyper-V Administrators, sign out and back in, and run this script again."))
+        }
+    }
+    # METHODS: ResolveNetwork static method
+    static [PSCustomObject] ResolveNetwork([String]$Explicit,[Object[]]$Switches,[Object[]]$Nats,[String]$Prefix,[String]$DefaultName,[String]$LegacyName) {
+        # Set up the plan
+        $Plan = [PSCustomObject]@{
+            SwitchName   = $DefaultName
+            SwitchExists = $false
+            NatName      = $DefaultName
+            NatExists    = $false
+            ForeignNats  = [String[]]@()
+            Notes        = [String[]]@()
+            Error        = ""
+        }
+        [String[]] $SwitchNames = @($Switches | ForEach-Object { $_.Name })
+        # Determine if a switch name was given
+        If ([String]::IsNullOrEmpty($Explicit) -eq $false) {
+            # Name given; use it exactly, without the fallback
+            $Plan.SwitchName = $Explicit
+        } Else {
+            [Boolean] $HasDefault = ($SwitchNames -contains $DefaultName)
+            [Boolean] $HasLegacy = ($SwitchNames -contains $LegacyName)
+            # Determine which switches exist
+            If ($HasDefault -eq $true -And $HasLegacy -eq $true) {
+                $Plan.Error = ("Both '" + $DefaultName + "' and '" + $LegacyName + "' switches exist. Choose one with -InternalSwitchName.")
+                return $Plan
+            } ElseIf ($HasLegacy -eq $true) {
+                $Plan.SwitchName = $LegacyName
+                $Plan.Notes += ("Using the existing switch '" + $LegacyName + "' from an earlier version of the lab.")
+            }
+        }
+        # Determine if the switch exists and is not internal
+        $Existing = @($Switches | Where-Object { $_.Name -eq $Plan.SwitchName })
+        If ($Existing.Count -gt 0) {
+            $Plan.SwitchExists = $true
+            # Determine if the switch is not internal
+            If ([String]$Existing[0].SwitchType -ne "Internal") {
+                $Plan.Error = ("The switch '" + $Plan.SwitchName + "' is " + [String]$Existing[0].SwitchType + ", not Internal. Choose another name with -InternalSwitchName.")
+                return $Plan
+            }
+        }
+        # Determine if a NAT already covers the prefix; reuse it whatever its name
+        $ByPrefix = @($Nats | Where-Object { $_.Prefix -eq $Prefix })
+        If ($ByPrefix.Count -gt 0) {
+            $Plan.NatName = $ByPrefix[0].Name
+            $Plan.NatExists = $true
+            return $Plan
+        }
+        # No NAT covers the prefix; name the new one after the switch, unless a NAT of that name has another prefix
+        $Plan.NatName = $Plan.SwitchName
+        $ByName = @($Nats | Where-Object { $_.Name -eq $Plan.NatName })
+        If ($ByName.Count -gt 0) {
+            $Plan.Error = ("The NAT '" + $Plan.NatName + "' exists with the prefix " + $ByName[0].Prefix + ", not " + $Prefix + ". Remove it with Remove-NetNat, or pass -Subnet and -PrefixLength to match.")
+            return $Plan
+        }
+        $Plan.ForeignNats = [String[]]@($Nats | ForEach-Object { $_.Name + " (" + $_.Prefix + ")" })
+        return $Plan
+    }
+    # METHODS: TestOtherPendingRestart method
+    Hidden [Void] TestOtherPendingRestart() {
+        # Determine if the restart is already pending
+        If ($this.RestartPending -eq $true) {
+            return
+        }
+        # Determine if Windows servicing or Windows Update reports a pending restart; warn only, because these machine-wide keys are set by unrelated servicing
+        If ($this.TestPendingRestartKey() -eq $true) {
+            $this.ozoLogger.Write("Windows reports a pending restart from other updates. If a later step misbehaves, restart and run this script again.","Warning")
+        }
+    }
+    # METHODS: TestPendingRestartKey method
+    Hidden [Boolean] TestPendingRestartKey() {
+        # Return true if the Component Based Servicing or Windows Update pending-restart key exists
+        ForEach ($Key in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending","HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired")) {
+            # Determine if the key exists; a key that can't be read counts as absent, because this check only warns
+            If ($null -ne (Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue)) {
+                return $true
+            }
+        }
+        return $false
+    }
+    # METHODS: OfferRestart method
+    Hidden [Void] OfferRestart() {
+        # Log what happens next
+        $this.ozoLogger.Write(("A restart is needed. After the restart, run this command again to finish: " + $this.RerunCommand),"Warning")
+        # Determine if -WhatIf is used; never prompt or restart then
+        If ($this.WhatIfMode -eq $true) {
+            return
+        }
+        # Determine if the session can't prompt; Get-OZOUserInteractive is true under -NonInteractive, where Read-Host fails
+        If ($this.NonInteractive -eq $true) {
+            $this.ozoLogger.Write("Restart when you're ready, then run the command above.","Information")
+            return
+        }
+        # Ask whether to restart now
+        $this.ozoLogger.Write("Restart now?","Information")
+        [String] $Answer = ""
+        Try {
+            $Answer = Get-OZOYesNo
+        } Catch {
+            $this.ozoLogger.Write(("Unable to ask about the restart (" + $_.Exception.Message + ")."),"Information")
+        }
+        # Determine if the answer is yes and ShouldProcess confirms
+        If ($Answer -eq "y" -And $this.Cmdlet.ShouldProcess($Env:COMPUTERNAME,"Restart the computer")) {
+            # Try to restart
+            Try {
+                Restart-Computer -Confirm:$false -ErrorAction Stop
+            } Catch {
+                $this.ozoLogger.Write(("Unable to restart (" + $_.Exception.Message + "). Restart manually."),"Error")
+            }
+        } Else {
+            $this.ozoLogger.Write("Restart when you're ready, then run the command above.","Information")
+        }
+    }
+    # METHODS: AddSummary method
+    Hidden [Void] AddSummary() {
+        # Collect the failed and declined steps
+        [String[]] $Failed = @($this.Results | Where-Object { $_.Status -eq "Failed" } | ForEach-Object { $_.Step })
+        [String[]] $Declined = @($this.Results | Where-Object { $_.Status -eq "Declined" } | ForEach-Object { $_.Step })
+        # Set the mode's next step
+        [String] $Next = "Next, run ozo-lab-create-vms -AD to create the lab VMs; see https://onezeroone.dev/active-directory-lab-part-iii-create-the-virtual-machines/ ."
+        If ($this.Mode -eq "Customization") {
+            $Next = "Next, run ozo-ad-lab-customize-isos to build the two custom ISOs, then hand them to whoever installs the lab; see https://onezeroone.dev/active-directory-lab-customize-the-windows-installer-isos/ ."
+        }
+        # Set the removal note for the Hyper-V Administrators membership
+        [String] $RemovalNote = ""
+        If ([String]::IsNullOrEmpty($this.GroupRemovalCommand) -eq $false) {
+            $RemovalNote = " To remove " + $this.TargetName + " from Hyper-V Administrators later, run from an elevated PowerShell: " + $this.GroupRemovalCommand
+        }
+        # Determine the summary
+        If ($Failed.Count -gt 0) {
+            [String] $Message = "Not all prerequisites are satisfied. Failed: " + ($Failed -join ", ") + "."
+            # Determine if a restart is also pending
+            If ($this.RestartPending -eq $true) {
+                $Message += " A restart is also needed; afterwards, run: " + $this.RerunCommand
+            }
+            $this.AddResult("Summary","Failed",($Message + $RemovalNote))
+        } ElseIf ($this.RestartPending -eq $true) {
+            $this.AddResult("Summary","RestartRequired",("Restart, then run this command again to finish: " + $this.RerunCommand + $RemovalNote))
+        } ElseIf ($Declined.Count -gt 0) {
+            $this.AddResult("Summary","Declined",("Nothing was changed for: " + ($Declined -join ", ") + "." + $RemovalNote))
+        } Else {
+            $this.AddResult("Summary","Satisfied",("All prerequisites are satisfied. " + $Next + $RemovalNote))
+        }
+    }
+    # METHODS: TestNonInteractive static method
+    static [Boolean] TestNonInteractive([String[]]$Arguments) {
+        # Return true if PowerShell was started with -NonInteractive, or an abbreviation of it such as -noni
+        return (@($Arguments | Where-Object { $_ -match '^[-/]noni' }).Count -gt 0)
+    }
+    # METHODS: GetExitCode static method
+    static [Int32] GetExitCode([Object[]]$Results) {
+        # Return 1 for any failure, 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) for a needed restart, and 0 otherwise
+        [String[]] $Statuses = @($Results | ForEach-Object { [String]$_.Status })
+        If ($Statuses -contains "Failed") {
+            return 1
+        } ElseIf ($Statuses -contains "RestartRequired") {
+            return 3010
+        }
+        return 0
+    }
+    # METHODS: BuildRerunCommand static method
+    static [String] BuildRerunCommand([String]$CommandText,[String]$Mode,[System.Collections.IDictionary]$Bound) {
+        # Set the parameters that are never repeated: common parameters, the mode switches and -EvaluationISOs, which is a hashtable
+        [String[]] $Skip = @("Verbose","Debug","ErrorAction","WarningAction","InformationAction","ProgressAction","ErrorVariable","WarningVariable","InformationVariable","OutVariable","OutBuffer","PipelineVariable","WhatIf","Confirm","Customization","Installation","EvaluationISOs")
+        [System.Collections.Generic.List[String]] $Parts = @()
+        $Parts.Add($CommandText)
+        $Parts.Add(("-" + $Mode))
+        # Iterate over the bound parameters in name order
+        ForEach ($Name in @($Bound.Keys | Sort-Object)) {
+            # Determine if the parameter is skipped
+            If ($Skip -contains $Name) {
+                continue
+            }
+            $Value = $Bound[$Name]
+            # Determine the value's type
+            If ($Value -is [System.Management.Automation.SwitchParameter]) {
+                # Switch; repeat it only when present
+                If ($Value.IsPresent -eq $true) {
+                    $Parts.Add(("-" + $Name))
+                }
+            } ElseIf ($Value -is [Int32]) {
+                $Parts.Add(("-" + $Name + " " + $Value))
+            } ElseIf ($Value -is [System.Array]) {
+                $Parts.Add(("-" + $Name + " " + (@($Value | ForEach-Object { [OZOLabPrerequisites]::QuoteArgument([String]$_) }) -join ",")))
+            } Else {
+                $Parts.Add(("-" + $Name + " " + [OZOLabPrerequisites]::QuoteArgument([String]$Value)))
+            }
+        }
+        [String] $Command = $Parts -join " "
+        # Determine if -EvaluationISOs was given; it can't be repeated as text
+        If (@($Bound.Keys) -contains "EvaluationISOs") {
+            $Command += " -EvaluationISOs <the same hashtable as before>"
+        }
+        return $Command
+    }
+    # METHODS: QuoteArgument static method
+    static [String] QuoteArgument([String]$Value) {
+        # Double every single-quote character, including the typographic ones PowerShell also accepts, and wrap the value in single quotes
+        [String] $Quoted = $Value
+        ForEach ($Quote in @([String][Char]0x27,[String][Char]0x2018,[String][Char]0x2019,[String][Char]0x201A,[String][Char]0x201B)) {
+            $Quoted = $Quoted.Replace($Quote,($Quote + $Quote))
+        }
+        return ("'" + $Quoted + "'")
+    }
+    # METHODS: NewAdminOnlySecurity static method
+    static [System.Security.AccessControl.DirectorySecurity] NewAdminOnlySecurity() {
+        # Build a protected ACL that gives Administrators and SYSTEM full control, owned by Administrators
+        $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+        $Administrators = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-32-544"
+        $System = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-18"
+        $Security.SetOwner($Administrators)
+        $Security.SetAccessRuleProtection($true,$false)
+        ForEach ($Sid in @($Administrators,$System)) {
+            $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $Sid,"FullControl","ContainerInherit,ObjectInherit","None","Allow"))
+        }
+        return $Security
+    }
+    # METHODS: TestAdminOnlyAcl static method
+    static [Boolean] TestAdminOnlyAcl([Object]$Acl) {
+        # Determine if inheritance is not blocked
+        If ([Boolean]$Acl.AreAccessRulesProtected -eq $false) {
+            return $false
+        }
+        # Determine if any rule names someone other than Administrators or SYSTEM
+        ForEach ($Rule in @($Acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))) {
+            If (@("S-1-5-32-544","S-1-5-18") -notcontains $Rule.IdentityReference.Value) {
+                return $false
+            }
+        }
+        return $true
+    }
+    # METHODS: NewSecureDirectory method
+    Hidden [Void] NewSecureDirectory([String]$Path) {
+        # Create the folder; it must not exist yet
+        $null = New-Item -ItemType Directory -Path $Path -Confirm:$false -ErrorAction Stop
+        # Restrict it to administrators
+        Set-Acl -LiteralPath $Path -AclObject ([OZOLabPrerequisites]::NewAdminOnlySecurity()) -Confirm:$false -ErrorAction Stop
+        # Determine if anything appeared in the folder before it was restricted
+        If (@(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop).Count -gt 0) {
+            throw ("'" + $Path + "' was changed by another process while it was being created.")
+        }
+    }
+    # METHODS: GetTempDirectory method
+    Hidden [String] GetTempDirectory() {
+        # Determine if the temporary folder doesn't exist yet
+        If ([String]::IsNullOrEmpty($this.TempDirectory) -eq $true) {
+            # Create a new folder with a random name; nothing else in %TEMP% is ever changed or deleted
+            [String] $Path = Join-Path -Path $Env:TEMP -ChildPath ("ozo-lab-" + [Guid]::NewGuid().Guid)
+            $this.NewSecureDirectory($Path)
+            $this.TempDirectory = $Path
+        }
+        return $this.TempDirectory
+    }
+    # METHODS: RemoveTempDirectory method
+    Hidden [Void] RemoveTempDirectory() {
+        # Determine if this run created a temporary folder
+        If ([String]::IsNullOrEmpty($this.TempDirectory) -eq $false -And (Test-Path -LiteralPath $this.TempDirectory) -eq $true) {
+            # Try to remove it
+            Try {
+                Remove-Item -LiteralPath $this.TempDirectory -Recurse -Force -Confirm:$false -ErrorAction Stop
+            } Catch {
+                $this.ozoLogger.Write(("Unable to remove the temporary folder '" + $this.TempDirectory + "' (" + $_.Exception.Message + "); remove it manually."),"Warning")
+            }
+        }
+    }
+    # METHODS: InvokeDownload method
+    Hidden [Void] InvokeDownload([String]$Uri,[String]$Path,[String]$Sha256) {
+        # Download to a .partial file, so an interrupted download is never mistaken for a complete one
+        [String] $Partial = $Path + ".partial"
+        Try {
+            Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Partial -ErrorAction Stop
+            # Determine if a hash is expected
+            If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
+                [String] $Actual = (Get-FileHash -LiteralPath $Partial -Algorithm SHA256 -ErrorAction Stop).Hash
+                # Determine if the hash doesn't match
+                If ($Actual -ne $Sha256) {
+                    throw ("the SHA-256 hash is " + $Actual + ", not " + $Sha256)
+                }
+            }
+            Move-Item -LiteralPath $Partial -Destination $Path -Force -Confirm:$false -ErrorAction Stop
+        } Catch {
+            # Determine if the partial file is left over; remove it
+            If ((Test-Path -LiteralPath $Partial) -eq $true) {
+                Remove-Item -LiteralPath $Partial -Force -Confirm:$false -ErrorAction SilentlyContinue
+            }
+            throw
+        }
+    }
+}
+
+# MAIN
+# Determine if the script was run rather than dot-sourced; the tests dot-source it to load the class without changing anything
+If ($MyInvocation.InvocationName -ne ".") {
+    # Hide the progress bar, which makes large downloads very slow in Windows PowerShell 5.1
+    $ProgressPreference = "SilentlyContinue"
+    # Collect the settings
+    $Settings = @{
+        FeatureName        = $FeatureName
+        InternalIP         = $InternalIP
+        InternalSwitchName = $InternalSwitchName
+        LocalGroup         = $LocalGroup
+        PrefixLength       = $PrefixLength
+        Subnet             = $Subnet
+        OscdimgExePath     = $OscdimgExePath
+        SimExePath         = $SimExePath
+        WinAdkFileUri      = $WinAdkFileUri
+        WinAdkPath         = $WinAdkPath
+        LabPath            = $LabPath
+        LabZipPath         = $LabZipPath
+        LabReleaseUri      = $LabReleaseUri
+        EvaluationISOs     = $EvaluationISOs
+        CustomISOPaths     = $CustomISOPaths
+        Member             = $Member
+    }
+    # Set the command to show for running again: the bare name if this script is found on the PATH, otherwise its full path
+    [String] $CommandText = "& " + [OZOLabPrerequisites]::QuoteArgument($PSCommandPath)
+    $OnPath = Get-Command -Name ([System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) -CommandType ExternalScript -ErrorAction SilentlyContinue
+    If ($null -ne $OnPath -And @($OnPath)[0].Source -eq $PSCommandPath) {
+        $CommandText = [System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)
+    }
+    [String] $Rerun = [OZOLabPrerequisites]::BuildRerunCommand($CommandText,$PSCmdlet.ParameterSetName,$PSBoundParameters)
+    # Run the steps, write one result object per step and exit with 0, 3010 or 1
+    # Determine if PowerShell was started with -NonInteractive, which Get-OZOUserInteractive doesn't detect
+    [Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())
+    $Runner = [OZOLabPrerequisites]::new($PSCmdlet.ParameterSetName,$Settings,[String[]]@($PSBoundParameters.Keys),$PSCmdlet,[Boolean]$WhatIfPreference,$NonInteractive,$Rerun)
+    $Runner.Run()
+    $Runner.Results
+    exit $Runner.ExitCode
+}

@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 1)
+
+- Agents: consultant, Pshelly, PaulBlart, Linny
+- Pshelly built `ozo-lab-implement-prerequisites.ps1` (merged modes, restart flow, M1 ADK check, L1-L4, L5 warning and removal command) with a Pester suite: 201/201 on 7.6.10 and 5.1; PSSA 0. Tests caught two bugs (`$PSBoundParameters.Contains()`, `Start-Process -Confirm` on 5.1).
+- The human closed L5 (D7) and chose version 2.0.0 (D9); OZO 1.8.0 is published. Open: the account-parameter idea for standard users (Dinny).
+
 ## 2026-12-05 (repo created; phase 1 reviews)
 
 - Agents: consultant, Pshelly, Linny, Dinny, Commela, Lawra, Contesta

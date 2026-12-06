@@ -1,0 +1,590 @@
+<#
+    .SYNOPSIS
+    Test doubles for the OZO-Lab-Implement-Prerequisites unit tests: command stubs, a fake logger, a fake host (Hyper-V feature, local group, switches, adapters, addresses, NATs, downloads, ADK installer) and a copy of the script that can run unelevated.
+    .DESCRIPTION
+    Dot-source this script in a BeforeAll block, call New-OZOScriptUnderTest once and Add-OZOTestFailClosedMock once, then call Add-OZOTestMock in a BeforeEach block and Restore-OZOTestEnvironmentVariable in an AfterEach block.
+
+    The script declares #Requires -RunAsAdministrator and #Requires -Modules OZO 1.8.0. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. Every OZO and OZOLogger function the script calls is mocked, so the tests run with OZO 1.7.0 or with no OZO module at all.
+
+    Safeguards: this script throws in an elevated session; Add-OZOTestFailClosedMock makes every command that changes the host or reaches the network throw unless a test mocks it; Add-OZOTestMock points $Env:TEMP at the TestDrive; and New-OZOTestEnvironment puts every path under the TestDrive.
+
+    The fake host lives in one global variable, $global:OZOTestState, because the mocks run while the script under test is running, where $script: is that script's scope. Remove-OZOTestState deletes it in AfterAll.
+#>
+
+# Parameters
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The mocks run inside the script under test, where $script: is that script''s scope; one global holds the fake host and is removed in AfterAll.')]
+Param ()
+
+# Determine if the session is elevated
+If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -eq $true) {
+    # Session is elevated; throw, so no test runs where a mock that failed to load could change the host
+    throw "Run the unit tests in a session that isn't elevated. They mock every change and never need Administrator rights."
+}
+
+# Set the parameters of the stub functions, for commands that aren't installed; the stubs only need the parameters that the script passes
+$script:OZOTestStubParameters = [Ordered]@{
+    "New-OZOLogger"                 = ''
+    "Get-OZOUserInteractive"        = ''
+    "Get-OZOYesNo"                  = ''
+    "Get-WindowsOptionalFeature"    = '[Switch]$Online, [String]$FeatureName'
+    "Enable-WindowsOptionalFeature" = '[Switch]$Online, [String]$FeatureName, [Switch]$All, [Switch]$NoRestart'
+    "Get-WindowsFeature"            = '$Name'
+    "Install-WindowsFeature"        = '$Name, [Switch]$IncludeManagementTools'
+    "Get-LocalGroup"                = '$SID, $Name'
+    "Get-LocalGroupMember"          = '$Group, $SID'
+    "Add-LocalGroupMember"          = '$Group, $Member'
+    "Get-VMSwitch"                  = ''
+    "New-VMSwitch"                  = '$Name, $SwitchType'
+    "Get-NetAdapter"                = ''
+    "Get-NetIPAddress"              = '$AddressFamily'
+    "New-NetIPAddress"              = '$IPAddress, $PrefixLength, $InterfaceIndex'
+    "Get-NetNat"                    = ''
+    "New-NetNat"                    = '$Name, $InternalIPInterfaceAddressPrefix'
+}
+
+# Record the stubs this file defines, so Remove-OZOTestState can remove them
+$global:OZOTestStubNames = [System.Collections.Generic.List[String]]::new()
+# Iterate over the commands to define a stub for each one that isn't installed
+ForEach ($CommandName in $script:OZOTestStubParameters.Keys) {
+    # Determine if the command is unavailable
+    If ($null -eq (Get-Command -Name $CommandName -ErrorAction SilentlyContinue)) {
+        # Command is unavailable; build a stub that throws, so that the tests can mock it
+        $StubBody = '[CmdletBinding(SupportsShouldProcess = $true)] Param (' + $script:OZOTestStubParameters[$CommandName] + ') Process { throw "Stub; every test mocks this command." }'
+        $null = New-Item -Path ("Function:\global:" + $CommandName) -Value ([ScriptBlock]::Create($StubBody)) -Force
+        $global:OZOTestStubNames.Add($CommandName)
+    }
+}
+
+# Set the commands that change the host or reach the network, and the parameter types each mock must remove so fake objects bind
+$script:OZOTestGuardedCommands = [Ordered]@{
+    "Enable-WindowsOptionalFeature" = @()
+    "Install-WindowsFeature"        = @()
+    "Add-LocalGroupMember"          = @("Group", "Member")
+    "Get-LocalGroupMember"          = @("Group")
+    "New-VMSwitch"                  = @()
+    "New-NetIPAddress"              = @()
+    "New-NetNat"                    = @()
+    "Restart-Computer"              = @()
+    "Start-Process"                 = @()
+    "Invoke-WebRequest"             = @()
+    "Invoke-RestMethod"             = @()
+    "Set-Acl"                       = @("AclObject")
+    "Invoke-CimMethod"              = @("InputObject")
+}
+
+# New-OZOScriptUnderTest function
+Function New-OZOScriptUnderTest {
+    <#
+        .SYNOPSIS
+        Writes a copy of ozo-lab-implement-prerequisites.ps1 without its #Requires lines under the Pester TestDrive and returns its path.
+        .EXAMPLE
+        $script:ScriptUnderTest = New-OZOScriptUnderTest
+        Creates the copy and stores its path.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes files under the Pester TestDrive only.')]
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param ()
+    # Read the script and remove only its #Requires lines
+    $SourcePath = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\ozo-lab-implement-prerequisites.ps1")).ProviderPath
+    $SourceText = (Get-Content -LiteralPath $SourcePath -Raw) -replace '(?m)^#Requires .*\r?$', ''
+    # Read the command line from the fake host instead of from the process running Pester, so the tests behave the same whether or not Pester runs under -NonInteractive; Script.Tests.ps1 checks that the real script reads the real command line
+    $Probe = '[OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())'
+    # Determine if the call to replace is missing
+    If ($SourceText.IndexOf($Probe) -lt 0) {
+        throw "The script no longer reads the command line as the tests expect; update New-OZOScriptUnderTest."
+    }
+    $SourceText = $SourceText.Replace($Probe, '[OZOLabPrerequisites]::TestNonInteractive($global:OZOTestState.CommandLineArgs)')
+    # Write the copy, keeping the file name
+    $Folder = Join-Path -Path $TestDrive -ChildPath "ScriptUnderTest"
+    $null = New-Item -ItemType Directory -Path $Folder -Force
+    $Path = Join-Path -Path $Folder -ChildPath "ozo-lab-implement-prerequisites.ps1"
+    Set-Content -LiteralPath $Path -Value $SourceText -Encoding Ascii
+    return $Path
+}
+
+# New-OZOTestLogger function
+Function New-OZOTestLogger {
+    <#
+        .SYNOPSIS
+        Creates a fake OZOLogger object that records messages instead of writing events.
+        .EXAMPLE
+        $Logger = New-OZOTestLogger
+        Creates a fake logger.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it builds objects in memory only.')]
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    Param ()
+    # Create the logger with an empty message list and a Write method
+    $Logger = [PSCustomObject]@{ Messages = [System.Collections.Generic.List[PSCustomObject]]::new() }
+    $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value {
+        Param ([String]$Message, [String]$Level)
+        $this.Messages.Add([PSCustomObject]@{ Level = $Level; Message = $Message })
+    }
+    return $Logger
+}
+
+# New-OZOTestEnvironment function
+Function New-OZOTestEnvironment {
+    <#
+        .SYNOPSIS
+        Creates a fresh folder under the Pester TestDrive and returns the script parameters for one mode.
+        .DESCRIPTION
+        For -Mode Customization, the parameters point the ADK tools, the lab folder and the downloads at the folder; the ADK tools don't exist yet. For -Mode Installation, the two custom ISOs are created. The switch name is not set, so the switch fallback runs.
+        .PARAMETER Mode
+        Specifies the mode: Customization or Installation.
+        .EXAMPLE
+        $Parameters = New-OZOTestEnvironment -Mode Customization
+        Creates the folder and returns a hashtable to splat onto the script.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes files under the Pester TestDrive only.')]
+    [CmdletBinding()]
+    [OutputType([Hashtable])]
+    Param (
+        [Parameter(Mandatory = $true)][ValidateSet("Customization", "Installation")][String]$Mode
+    )
+    # Create the folder
+    $Root = Join-Path -Path $TestDrive -ChildPath ([Guid]::NewGuid().Guid)
+    $null = New-Item -ItemType Directory -Path $Root -Force
+    $global:OZOTestState.Root = $Root
+    # Determine the mode
+    If ($Mode -eq "Customization") {
+        # Customization; record the ADK tool paths so the fake installer can create them
+        $global:OZOTestState.OscdimgExePath = Join-Path -Path $Root -ChildPath "ADK\oscdimg.exe"
+        $global:OZOTestState.SimExePath = Join-Path -Path $Root -ChildPath "ADK\imgmgr.exe"
+        return @{
+            Customization  = $true
+            OscdimgExePath = $global:OZOTestState.OscdimgExePath
+            SimExePath     = $global:OZOTestState.SimExePath
+            WinAdkFileUri  = "https://adk.invalid/adksetup"
+            LabPath        = Join-Path -Path $Root -ChildPath "ozo-lab"
+            LabReleaseUri  = "https://api.invalid/repos/onezeroone-dev/OZO-Lab/releases/tags/v0.0.0"
+            EvaluationISOs = @{
+                "client-evaluation.iso" = "https://iso.invalid/client"
+                "server-evaluation.iso" = @{ Uri = "https://iso.invalid/server"; Sha256 = (Get-OZOTestContentHash -Content "https://iso.invalid/server") }
+            }
+        }
+    }
+    # Installation; create both custom ISOs
+    $Client = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Client.iso"
+    $Server = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Server.iso"
+    $null = New-Item -ItemType File -Path $Client, $Server -Force
+    return @{
+        Installation   = $true
+        CustomISOPaths = @($Client, $Server)
+    }
+}
+
+# Get-OZOTestContentHash function
+Function Get-OZOTestContentHash {
+    <#
+        .SYNOPSIS
+        Returns the SHA-256 hash of the bytes that the fake Invoke-WebRequest writes for a URI: the URI itself, in ASCII.
+        .PARAMETER Content
+        Specifies the content.
+        .EXAMPLE
+        Get-OZOTestContentHash -Content "https://iso.invalid/server"
+        Returns the hash of the fake download of that URI.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Content
+    )
+    # Hash the ASCII bytes
+    $Sha = [System.Security.Cryptography.SHA256]::Create()
+    Try {
+        return (($Sha.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($Content)) | ForEach-Object { $_.ToString("X2") }) -join "")
+    } Finally {
+        $Sha.Dispose()
+    }
+}
+
+# Add-OZOTestFailClosedMock function
+Function Add-OZOTestFailClosedMock {
+    <#
+        .SYNOPSIS
+        Mocks every command that changes the host or reaches the network to throw, so a command without a specific mock fails closed.
+        .DESCRIPTION
+        Call it in a BeforeAll block. The specific mocks from Add-OZOTestMock, defined later in BeforeEach, take precedence.
+        .EXAMPLE
+        BeforeAll { Add-OZOTestFailClosedMock }
+        Makes every unmocked state-changing command throw.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    Param ()
+    # Iterate over the guarded commands to mock each one to throw
+    ForEach ($CommandName in $script:OZOTestGuardedCommands.Keys) {
+        $Remove = @($script:OZOTestGuardedCommands[$CommandName])
+        # Determine if parameter types must be removed
+        If ($Remove.Count -gt 0) {
+            Mock -CommandName $CommandName -RemoveParameterType $Remove -MockWith { throw "Unmocked command; the unit tests must never change the host or reach the network." }
+        } Else {
+            Mock -CommandName $CommandName -MockWith { throw "Unmocked command; the unit tests must never change the host or reach the network." }
+        }
+    }
+}
+
+# Add-OZOTestMock function
+Function Add-OZOTestMock {
+    <#
+        .SYNOPSIS
+        Resets the fake host and mocks every command the script calls.
+        .DESCRIPTION
+        Call it in a BeforeEach block. The default fake host is ready: Hyper-V enabled, the user in Hyper-V Administrators, vmms running, the "OZO Lab NAT" switch with 172.16.1.1/24 and its NAT, no pending-restart keys. Tests change $global:OZOTestState (through Get-OZOTestState) before running the script. It also points $Env:TEMP at a fresh TestDrive folder; call Restore-OZOTestEnvironmentVariable in AfterEach.
+        .EXAMPLE
+        BeforeEach { Add-OZOTestMock }
+        Resets the fake host before each test.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it changes test state and a process environment variable only.')]
+    [CmdletBinding()]
+    Param ()
+    # Point TEMP at a fresh TestDrive folder, keeping the real value to restore
+    $Temp = Join-Path -Path $TestDrive -ChildPath ("temp-" + [Guid]::NewGuid().Guid)
+    $null = New-Item -ItemType Directory -Path $Temp -Force
+    # Determine if the real TEMP is not saved yet
+    If ($null -eq (Get-Variable -Name OZOTestRealTemp -Scope Global -ErrorAction SilentlyContinue)) {
+        $global:OZOTestRealTemp = $Env:TEMP
+        $global:OZOTestRealSystemDrive = $Env:SystemDrive
+    }
+    $Env:TEMP = $Temp
+    # Reset the fake host
+    $global:OZOTestState = [PSCustomObject]@{
+        Root                = $null
+        Temp                = $Temp
+        Interactive         = $true
+        YesNo               = "n"
+        FeatureState        = "Enabled"
+        FeatureRestartField = "Possible"
+        FeatureMissing      = $false
+        EnableRestartNeeded = $true
+        ProductType         = 1
+        ServerState         = "Available"
+        ServerMissing       = $false
+        ServerRestartNeeded = "Yes"
+        ServerSuccess       = $true
+        UserSid             = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        GroupMembers        = [System.Collections.Generic.List[String]]@([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+        AdminMembers        = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "Admin"; SID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ObjectClass = "User" })
+        AdminListFails      = $false
+        HypervisorPresent   = $true
+        CommandLineArgs     = [String[]]@("pwsh.dll", "-NoProfile", "-File", "script.ps1")
+        ExplorerMissing     = $false
+        DesktopSid          = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        OwnerReturnValue    = 0
+        VmmsStatus          = "Running"
+        Switches            = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "OZO Lab NAT"; SwitchType = "Internal" }, [PSCustomObject]@{ Name = "Default Switch"; SwitchType = "Internal" })
+        Adapters            = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "vEthernet (OZO Lab NAT)"; ifIndex = 21 }, [PSCustomObject]@{ Name = "vEthernet (Default Switch)"; ifIndex = 22 })
+        Addresses           = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ IPAddress = "172.16.1.1"; InterfaceIndex = 21; PrefixLength = 24 })
+        Nats                = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "OZO Lab NAT"; InternalIPInterfaceAddressPrefix = "172.16.1.0/24" })
+        PendingKey          = $false
+        OscdimgExePath      = $null
+        SimExePath          = $null
+        SignatureStatus     = "Valid"
+        SignerSubject       = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+        SignerIssuer        = "CN=Microsoft Windows Code Signing PCA 2024, O=Microsoft Corporation, C=US"
+        AdkProduct          = "Windows Assessment and Deployment Kit"
+        AdkFinishes         = $true
+        AdkExitCode         = 0
+        AdkCreatesTools     = $true
+        AdkKilled           = $false
+        FailDownloads       = [System.Collections.Generic.List[String]]::new()
+        Release             = [PSCustomObject]@{ zipball_url = "https://zip.invalid/zipball" }
+        ArchiveFolders      = @("onezeroone-dev-OZO-Lab-0123abc")
+        ArchiveIncomplete   = $false
+        Acl                 = $null
+        Logger              = (New-OZOTestLogger)
+    }
+    # Mock the OZO and OZOLogger functions
+    Mock -CommandName New-OZOLogger -MockWith { $global:OZOTestState.Logger }
+    Mock -CommandName Get-OZOUserInteractive -MockWith { $global:OZOTestState.Interactive }
+    Mock -CommandName Get-OZOYesNo -MockWith { $global:OZOTestState.YesNo }
+    # Mock the feature commands
+    Mock -CommandName Get-WindowsOptionalFeature -MockWith {
+        # Determine if the feature is missing
+        If ($global:OZOTestState.FeatureMissing -eq $true) {
+            return $null
+        }
+        [PSCustomObject]@{ FeatureName = $FeatureName; State = $global:OZOTestState.FeatureState; RestartRequired = $global:OZOTestState.FeatureRestartField }
+    }
+    Mock -CommandName Enable-WindowsOptionalFeature -MockWith {
+        $global:OZOTestState.FeatureState = "EnablePending"
+        [PSCustomObject]@{ RestartNeeded = $global:OZOTestState.EnableRestartNeeded }
+    }
+    # Mock the Windows edition and the Windows Server role commands
+    Mock -CommandName Get-CimInstance -MockWith { [PSCustomObject]@{ ProductType = $global:OZOTestState.ProductType } } -ParameterFilter { $ClassName -eq "Win32_OperatingSystem" }
+    Mock -CommandName Get-WindowsFeature -MockWith {
+        # Determine if the role is missing; return only the related roles, as a wildcard match would
+        If ($global:OZOTestState.ServerMissing -eq $true) {
+            return [PSCustomObject]@{ Name = ($Name + "-Tools"); InstallState = "Available" }
+        }
+        [PSCustomObject]@{ Name = ($Name + "-Tools"); InstallState = "Installed" }
+        [PSCustomObject]@{ Name = $Name; InstallState = $global:OZOTestState.ServerState }
+    }
+    Mock -CommandName Install-WindowsFeature -MockWith {
+        $global:OZOTestState.ServerState = "InstallPending"
+        [PSCustomObject]@{ Success = $global:OZOTestState.ServerSuccess; RestartNeeded = $global:OZOTestState.ServerRestartNeeded; ExitCode = "SuccessRestartRequired" }
+    }
+    # Mock the local group commands
+    Mock -CommandName Get-LocalGroup -MockWith { [PSCustomObject]@{ Name = "Hyper-V Administrators"; SID = "S-1-5-32-578" } }
+    Mock -CommandName Get-LocalGroupMember -RemoveParameterType Group -MockWith {
+        # Determine if the Administrators group is listed by SID
+        If ("$SID" -eq "S-1-5-32-544") {
+            # Determine if listing it should fail
+            If ($global:OZOTestState.AdminListFails -eq $true) {
+                throw "Injected Administrators listing failure"
+            }
+            return $global:OZOTestState.AdminMembers.ToArray()
+        }
+        ForEach ($MemberSid in $global:OZOTestState.GroupMembers) { [PSCustomObject]@{ Name = "Member"; SID = $MemberSid; ObjectClass = "User" } }
+    }
+    Mock -CommandName Add-LocalGroupMember -RemoveParameterType Group, Member -MockWith { $global:OZOTestState.GroupMembers.Add([String]$Member) }
+    # Mock the service and pending-restart checks; Test-Path is never mocked, so it runs for real on the TestDrive
+    Mock -CommandName Get-CimInstance -MockWith { [PSCustomObject]@{ HypervisorPresent = $global:OZOTestState.HypervisorPresent } } -ParameterFilter { $ClassName -eq "Win32_ComputerSystem" }
+    # Mock the desktop-account lookup: explorer.exe in this session, and its owner SID
+    Mock -CommandName Get-CimInstance -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { [PSCustomObject]@{ Name = "explorer.exe" } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
+    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $global:OZOTestState.DesktopSid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+    Mock -CommandName Get-Service -MockWith { [PSCustomObject]@{ Name = "vmms"; Status = $global:OZOTestState.VmmsStatus } } -ParameterFilter { $Name -eq "vmms" }
+    Mock -CommandName Get-Item -MockWith { If ($global:OZOTestState.PendingKey -eq $true) { [PSCustomObject]@{ Name = $LiteralPath } } } -ParameterFilter { "$LiteralPath" -like "HKLM:*" }
+    # Mock the network commands
+    Mock -CommandName Get-VMSwitch -MockWith { $global:OZOTestState.Switches.ToArray() }
+    Mock -CommandName New-VMSwitch -MockWith {
+        $global:OZOTestState.Switches.Add([PSCustomObject]@{ Name = $Name; SwitchType = "$SwitchType" })
+        $global:OZOTestState.Adapters.Add([PSCustomObject]@{ Name = ("vEthernet (" + $Name + ")"); ifIndex = (40 + $global:OZOTestState.Adapters.Count) })
+        [PSCustomObject]@{ Name = $Name }
+    }
+    Mock -CommandName Get-NetAdapter -MockWith { $global:OZOTestState.Adapters.ToArray() }
+    Mock -CommandName Get-NetIPAddress -MockWith { $global:OZOTestState.Addresses.ToArray() }
+    Mock -CommandName New-NetIPAddress -MockWith { $global:OZOTestState.Addresses.Add([PSCustomObject]@{ IPAddress = $IPAddress; InterfaceIndex = [Int32]@($InterfaceIndex)[0]; PrefixLength = [Int32]$PrefixLength }) }
+    Mock -CommandName Get-NetNat -MockWith { $global:OZOTestState.Nats.ToArray() }
+    Mock -CommandName New-NetNat -MockWith { $global:OZOTestState.Nats.Add([PSCustomObject]@{ Name = $Name; InternalIPInterfaceAddressPrefix = $InternalIPInterfaceAddressPrefix }) }
+    # Mock the restart
+    Mock -CommandName Restart-Computer -MockWith { }
+    # Mock the downloads; the fake download writes the URI as the file's content, under the TestDrive only
+    Mock -CommandName Invoke-WebRequest -MockWith {
+        # Determine if the path is outside the TestDrive
+        If ([System.IO.Path]::GetFullPath($OutFile).StartsWith([System.IO.Path]::GetFullPath($TestDrive), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
+            throw ("Fake Invoke-WebRequest refused a path outside the TestDrive: " + $OutFile)
+        }
+        Set-Content -LiteralPath $OutFile -Value $Uri -NoNewline -Encoding Ascii
+        # Determine if this download should fail part-way; the partial file stays, as after a dropped connection
+        If ($global:OZOTestState.FailDownloads -contains [String]$Uri) {
+            throw "Injected download failure"
+        }
+    }
+    Mock -CommandName Invoke-RestMethod -MockWith { $global:OZOTestState.Release }
+    # Mock Expand-Archive; it creates the release folders under the destination
+    Mock -CommandName Expand-Archive -MockWith {
+        ForEach ($Folder in $global:OZOTestState.ArchiveFolders) {
+            $Top = Join-Path -Path $DestinationPath -ChildPath $Folder
+            $Items = @("Builds\Client\OZO AD Lab", "Builds\Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO")
+            # Determine if the archive should be incomplete
+            If ($global:OZOTestState.ArchiveIncomplete -eq $true) {
+                $Items = @("Builds\Client")
+            }
+            ForEach ($Item in $Items) { $null = New-Item -ItemType Directory -Path (Join-Path -Path $Top -ChildPath $Item) -Force }
+            Set-Content -LiteralPath (Join-Path -Path $Top -ChildPath "README.md") -Value "OZO Lab"
+        }
+    }
+    # Mock the ACL commands; Set-Acl only records, so no test changes a real ACL
+    Mock -CommandName Set-Acl -RemoveParameterType AclObject -MockWith { }
+    Mock -CommandName Get-Acl -MockWith { $global:OZOTestState.Acl }
+    # Mock the ADK installer checks and the installer
+    Mock -CommandName Get-AuthenticodeSignature -MockWith {
+        [PSCustomObject]@{ Status = $global:OZOTestState.SignatureStatus; SignerCertificate = [PSCustomObject]@{ Subject = $global:OZOTestState.SignerSubject; Issuer = $global:OZOTestState.SignerIssuer } }
+    }
+    Mock -CommandName Get-Item -MockWith { [PSCustomObject]@{ VersionInfo = [PSCustomObject]@{ ProductName = $global:OZOTestState.AdkProduct } } } -ParameterFilter { "$LiteralPath" -like "*adksetup.exe" }
+    Mock -CommandName Start-Process -MockWith {
+        # Determine if the fake installer creates the tools
+        If ($global:OZOTestState.AdkFinishes -eq $true -And $global:OZOTestState.AdkCreatesTools -eq $true) {
+            ForEach ($Tool in @($global:OZOTestState.OscdimgExePath, $global:OZOTestState.SimExePath)) {
+                $null = New-Item -ItemType File -Path $Tool -Force
+            }
+        }
+        $Process = [PSCustomObject]@{ Handle = 1; ExitCode = $global:OZOTestState.AdkExitCode }
+        $Process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { Param ([Int32]$Milliseconds) $null = $Milliseconds; $global:OZOTestState.AdkFinishes }
+        $Process | Add-Member -MemberType ScriptMethod -Name Kill -Value { $global:OZOTestState.AdkKilled = $true }
+        $Process
+    }
+}
+
+# New-OZOTestAdminOnlyAcl function
+Function New-OZOTestAdminOnlyAcl {
+    <#
+        .SYNOPSIS
+        Builds a protected ACL that gives only Administrators and SYSTEM full control, independently of the script, for the fake Get-Acl.
+        .EXAMPLE
+        (Get-OZOTestState).Acl = New-OZOTestAdminOnlyAcl
+        Makes the fake lab folder admin-only.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it builds an object in memory only.')]
+    [CmdletBinding()]
+    [OutputType([System.Security.AccessControl.DirectorySecurity])]
+    Param ()
+    $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+    $Security.SetAccessRuleProtection($true, $false)
+    ForEach ($Sid in @("S-1-5-32-544", "S-1-5-18")) {
+        $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
+    }
+    return $Security
+}
+
+# Restore-OZOTestEnvironmentVariable function
+Function Restore-OZOTestEnvironmentVariable {
+    <#
+        .SYNOPSIS
+        Restores $Env:TEMP and $Env:SystemDrive after a test.
+        .EXAMPLE
+        AfterEach { Restore-OZOTestEnvironmentVariable }
+        Restores the real values.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    Param ()
+    # Determine if the real values were saved
+    If ($null -ne (Get-Variable -Name OZOTestRealTemp -Scope Global -ErrorAction SilentlyContinue)) {
+        $Env:TEMP = $global:OZOTestRealTemp
+        $Env:SystemDrive = $global:OZOTestRealSystemDrive
+    }
+}
+
+# Assert-OZOTestMockReach function
+Function Assert-OZOTestMockReach {
+    <#
+        .SYNOPSIS
+        Checks that the mocks reach the script's class methods, and throws if they don't.
+        .DESCRIPTION
+        Runs the script copy with the fake session not interactive, so the script stops after its environment check and can't reach any command that changes the host, even if the mocks fail.
+        .PARAMETER Path
+        Specifies the path of the script copy from New-OZOScriptUnderTest.
+        .EXAMPLE
+        Assert-OZOTestMockReach -Path $script:ScriptUnderTest
+        Throws if the class methods don't see the mocks.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Path
+    )
+    # Run the script with the session not interactive
+    $global:OZOTestState.Interactive = $false
+    $null = & $Path -Installation -CustomISOPaths (Join-Path -Path $TestDrive -ChildPath ([Guid]::NewGuid().Guid))
+    # Determine if the mock was not reached
+    If (@($global:OZOTestState.Logger.Messages).Count -eq 0) {
+        throw "The mocks don't reach the script's class methods. Run the tests in a new session."
+    }
+}
+
+# Get-OZOTestState function
+Function Get-OZOTestState {
+    <#
+        .SYNOPSIS
+        Returns the fake host that the mocks read and change.
+        .EXAMPLE
+        (Get-OZOTestState).FeatureState = "Disabled"
+        Makes the fake Hyper-V feature disabled.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    Param ()
+    return $global:OZOTestState
+}
+
+# Remove-OZOTestState function
+Function Remove-OZOTestState {
+    <#
+        .SYNOPSIS
+        Removes the global fake host, the saved environment variables and the stubs.
+        .EXAMPLE
+        AfterAll { Remove-OZOTestState }
+        Cleans up after the tests in a file.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it removes test variables only.')]
+    [CmdletBinding()]
+    Param ()
+    # Restore the environment variables and remove the globals
+    Restore-OZOTestEnvironmentVariable
+    ForEach ($Name in @("OZOTestState", "OZOTestRealTemp", "OZOTestRealSystemDrive")) {
+        Remove-Variable -Name $Name -Scope Global -ErrorAction SilentlyContinue
+    }
+    # Determine if stubs were defined
+    If ($null -ne (Get-Variable -Name OZOTestStubNames -Scope Global -ErrorAction SilentlyContinue)) {
+        ForEach ($CommandName in $global:OZOTestStubNames) {
+            Remove-Item -Path ("Function:\global:" + $CommandName) -ErrorAction SilentlyContinue
+        }
+        Remove-Variable -Name OZOTestStubNames -Scope Global -ErrorAction SilentlyContinue
+    }
+}
+
+# Get-OZOTestLogMessage function
+Function Get-OZOTestLogMessage {
+    <#
+        .SYNOPSIS
+        Returns the messages that the fake logger recorded, optionally only those of one level.
+        .PARAMETER Level
+        Specifies the level to return: Information, Warning or Error. By default, messages of every level are returned.
+        .EXAMPLE
+        Get-OZOTestLogMessage -Level Warning
+        Returns the warnings.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param (
+        [Parameter(Mandatory = $false)][ValidateSet("Information", "Warning", "Error")][String]$Level
+    )
+    $global:OZOTestState.Logger.Messages | Where-Object { [String]::IsNullOrEmpty($Level) -or $_.Level -eq $Level } | ForEach-Object { $_.Message }
+}
+
+# Invoke-OZOScriptUnderTest function
+Function Invoke-OZOScriptUnderTest {
+    <#
+        .SYNOPSIS
+        Runs the script copy with parameters and returns its result objects and exit code.
+        .PARAMETER Path
+        Specifies the path of the script copy.
+        .PARAMETER Parameters
+        Specifies the parameters to splat.
+        .EXAMPLE
+        $Run = Invoke-OZOScriptUnderTest -Path $script:ScriptUnderTest -Parameters $Parameters
+        Runs the script; $Run.Results holds the result objects and $Run.ExitCode the exit code.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Path,
+        [Parameter(Mandatory = $true)][Hashtable]$Parameters
+    )
+    # Run the script; it ends with exit, which sets $LASTEXITCODE
+    $global:LASTEXITCODE = -999
+    $Results = @(& $Path @Parameters)
+    [PSCustomObject]@{
+        Results  = $Results
+        ExitCode = $global:LASTEXITCODE
+        Steps    = @($Results | ForEach-Object { $_.Step })
+    }
+}

@@ -32,3 +32,44 @@ supersedes the old one, and note that in the old entry.
 
 - **Decision:** Customization and installation may be done by different people on different hosts: one builds the custom ISOs once and stores them; any number of others start at installation. So the modes stay separate, each mode's help, messages and links must stand alone for its role, and the installation mode's "custom ISOs present" step is the hand-over check.
 - **Why:** Stated by the human, explaining why the write-up repeats steps that Dinny's review called redundant.
+
+## D6: Restart flow: no auto-resume, a Y/N prompt, exit codes 0/3010/1 (2026-12-05)
+
+- **Decision:** The feature is judged by `.State` only (`RestartRequired` reads `Possible` while Hyper-V is enabled, verified by the human on `ZA-XPS-8940`). A pending restart skips the network step, offers a restart through `Get-OZOYesNo` (never under `-WhatIf`) and prints the exact rerun command. Exit codes: 0 all satisfied, 3010 restart needed, 1 any failure. The network step also requires `HypervisorPresent` and `vmms` Running (Linny). CBS and Windows Update pending-restart keys only warn.
+- **Alternatives:** auto-resume after restart (RunOnce or a logon task); a restart-without-asking switch.
+- **Why:** Pshelly's design, adopted by the human: auto-resume persists elevated code at logon and the risks are too great.
+- **Revisit if:** the human asks for an opt-in `-ResumeAfterRestart` (design sketch in the phase 1 review).
+
+## D7: Hyper-V Administrators membership stays the default (2026-12-05)
+
+- **Decision:** The script keeps adding the operator's account to Hyper-V Administrators. It warns when the account isn't a direct member of local Administrators (or says it can't tell) and prints `Remove-LocalGroupMember -SID S-1-5-32-578 -Member '<account>'` in the summary. Commela documents the risk with PaulBlart's wording (global OVERVIEW.md).
+- **Why:** The human's least-privilege reasoning: operators shouldn't need the admin token for day-to-day lab work. PaulBlart agreed it's acceptable (L5 stays Low).
+- **Standard users (decided 2026-12-05 by Dinny and the consultant; the human delegated it):** because the script runs elevated, a standard user who elevates with separate admin credentials used to get the *admin* account added. Fix:
+  - a new `-Member` parameter (alias `Account`); unbound means the current account, so an admin elevating their own token sees no change;
+  - the account is resolved through LSA to a SID before any step runs; only `S-1-5-21-` and `S-1-12-1-` SIDs are allowed, and Domain Users (513) and Domain Computers (515) are rejected;
+  - when `-Member` is unbound and the desktop session's `explorer.exe` owner differs from the elevated account, a `Get-OZOYesNo` prompt offers the desktop account (Y) or the elevated account (N, the old default). Under `-WhatIf` there's no prompt, and the output names the command to rerun.
+
+  Every message names the target account. The admin-membership check is skipped for the elevated current account; this fixes a false "can't determine" on domain-joined hosts. Alternatives: the parameter alone (operators who need it won't read the help first); detection alone (no `-WhatIf`, helpdesk or scripted use). Entra accounts are expected to work but untested (no tenant). Pshelly builds it.
+
+## D8: ADK from linkid 2289980, checked before it runs (2026-12-05)
+
+- **Decision:** The default ADK link is `linkid=2289980`. Before running it, the script requires signature Valid, a Microsoft signer and issuer, and ProductName starting "Windows Assessment and Deployment Kit". The install waits at most 30 minutes; exit codes 0 and 3010 count as success.
+- **Why:** PaulBlart M1: the old link 2128854 now serves the WDK (verified 2026-12-05).
+- **Revisit if:** Microsoft moves the ADK again; the product check will fail safely.
+
+## D9: Version 2.0.0, requiring OZO 1.8.0 (2026-12-05)
+
+- **Decision:** The first release of `ozo-lab-implement-prerequisites` is 2.0.0, superseding the earlier "start at 1.0.0" decision. It pins the OZO-Lab release `v2.0.0` and requires OZO 1.8.0, which the human published on 2026-12-05.
+- **Why:** Decided by the human: a major version signals to 1.x operators that they may need to start from the beginning.
+
+## D10: Windows Server hosts supported, untested (2026-12-05)
+
+- **Decision:** On Server editions (`ProductType` other than 1), the script installs Hyper-V with `Install-WindowsFeature Hyper-V -IncludeManagementTools` and reads `Get-WindowsFeature` states. Client editions keep the DISM path. A feature that can't be found fails clearly on either path. The docs say Server hosts are untested and reports are welcome.
+- **Alternatives:** Windows 10/11 hosts only, with a clear failure on Server (the consultant's lean).
+- **Why:** Decided by the human. Linny verified on Server 2025 that `Microsoft-Hyper-V-All` doesn't exist there (the lookup returns `$null` with no error), so the old approach could never work on Server.
+- **Revisit if:** someone reports a Server run, or a Server host becomes available for testing.
+
+## D11: Version 1.0.0, superseding D9 (2026-12-05)
+
+- **Decision:** The first release is 1.0.0. It still pins the OZO-Lab release `v2.0.0` and requires OZO 1.8.0.
+- **Why:** The human's final version plan (global OVERVIEW.md, "Versions, final"): only the OZO-Lab release takes v2.0.0, as the signal for the whole lab; new software starts at 1.0.0 and updated software gets a minor bump.

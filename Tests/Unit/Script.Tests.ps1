@@ -1,0 +1,288 @@
+BeforeAll {
+    # Get the script path; parse it and read its text
+    $script:ScriptPath = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\ozo-lab-implement-prerequisites.ps1")).ProviderPath
+    $script:Tokens = $null
+    $script:ParseErrors = $null
+    $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$script:Tokens, [ref]$script:ParseErrors)
+    $script:Text = Get-Content -LiteralPath $script:ScriptPath -Raw
+    # Load the test doubles and write the script copy that runs unelevated
+    . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\OZOTestDoubles.ps1")
+    $script:ScriptUnderTest = New-OZOScriptUnderTest
+    # Get-OZOTestCall function; returns the command calls with one of the names
+    Function Get-OZOTestCall {
+        Param ([String[]]$Name)
+        $Found = @()
+        ForEach ($Node in $script:Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            If ($Name -contains $Node.GetCommandName()) { $Found += $Node }
+        }
+        $Found
+    }
+    # Get-OZOTestArgument function; returns the text of a named argument of a call, or $null
+    Function Get-OZOTestArgument {
+        Param ($Call, [String]$Parameter)
+        $Element = $Call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq $Parameter }
+        # Determine if the parameter is missing
+        If ($null -eq $Element) { return $null }
+        # Determine if the argument is attached with a colon
+        If ($null -ne $Element.Argument) { return $Element.Argument.Extent.Text }
+        $Index = [Array]::IndexOf($Call.CommandElements, $Element)
+        return $Call.CommandElements[$Index + 1].Extent.Text
+    }
+}
+
+AfterAll {
+    # Remove the global fake host
+    Remove-OZOTestState
+}
+
+Describe "Script file" {
+    It "parses without errors" {
+        $script:ParseErrors | Should -BeNullOrEmpty
+    }
+    It "is ASCII" {
+        @([System.IO.File]::ReadAllBytes($script:ScriptPath) | Where-Object { $_ -gt 127 }).Count | Should -Be 0
+    }
+    It "has no trailing whitespace" {
+        @(Get-Content -LiteralPath $script:ScriptPath | Where-Object { $_ -match '[ \t]+$' }).Count | Should -Be 0
+    }
+    It "spells every return keyword in lowercase" {
+        @($script:Tokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Return -and $_.Text -cne "return" }).Count | Should -Be 0
+    }
+    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.8.0 (the Get-OZOYesNo fix) and OZOLogger 1.1.0" {
+        $Requirements = $script:Ast.ScriptRequirements
+        $Requirements.IsElevationRequired | Should -BeTrue
+        $Requirements.RequiredPSVersion | Should -Be ([Version]"5.1")
+        $Modules = @{}
+        ForEach ($Module in $Requirements.RequiredModules) { $Modules[$Module.Name] = $Module.Version }
+        $Modules["OZO"] | Should -Be ([Version]"1.8.0")
+        $Modules["OZOLogger"] | Should -Be ([Version]"1.1.0")
+    }
+    It "sets strict mode" {
+        $script:Text | Should -Match '(?m)^Set-StrictMode -Version Latest'
+    }
+    It "passes -ErrorAction Stop to every call that a Try block must catch" {
+        $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Invoke-WebRequest", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-AuthenticodeSignature", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer")
+        # The pending-restart key check is the one deliberate exception: it only warns, so an unreadable key counts as absent
+        $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-Item -LiteralPath `$Key *" })
+        $Calls.Count | Should -BeGreaterThan 30
+        ForEach ($Call in $Calls) {
+            Get-OZOTestArgument -Call $Call -Parameter "ErrorAction" | Should -Be "Stop" -Because $Call.Extent.Text
+        }
+    }
+    It "passes -Confirm:`$false to every state-changing call, which runs only after the script's own ShouldProcess" {
+        # Start-Process is left out, because it has no -Confirm in Windows PowerShell 5.1
+        $Calls = Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer")
+        ForEach ($Call in $Calls) {
+            Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -Be '$false' -Because $Call.Extent.Text
+        }
+    }
+    It "calls Get-VMSwitch and Get-NetNat without -Name, which would treat the name as a wildcard pattern" {
+        ForEach ($Call in (Get-OZOTestCall -Name @("Get-VMSwitch", "Get-NetNat"))) {
+            Get-OZOTestArgument -Call $Call -Parameter "Name" | Should -BeNullOrEmpty
+        }
+    }
+    It "uses -LiteralPath, never -Path, for Remove-Item, Copy-Item and Move-Item (PaulBlart L1)" {
+        ForEach ($Call in (Get-OZOTestCall -Name @("Remove-Item", "Copy-Item", "Move-Item"))) {
+            Get-OZOTestArgument -Call $Call -Parameter "Path" | Should -BeNullOrEmpty -Because $Call.Extent.Text
+            Get-OZOTestArgument -Call $Call -Parameter "LiteralPath" | Should -Not -BeNullOrEmpty -Because $Call.Extent.Text
+        }
+    }
+    It "never filters %TEMP% with -Like, as the old script did before deleting" {
+        $script:Text | Should -Not -Match 'OZOADLabDirLike'
+        $script:Text | Should -Not -Match 'Get-ChildItem -Path \$Env:TEMP'
+    }
+    It "never passes -Confirm to Start-Process, which Windows PowerShell 5.1 rejects" {
+        ForEach ($Call in (Get-OZOTestCall -Name @("Start-Process"))) {
+            Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -BeNullOrEmpty
+        }
+    }
+    It "reads the real command line to detect -NonInteractive, which Get-OZOUserInteractive misses" {
+        $script:Text | Should -Match ([Regex]::Escape('[Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())'))
+    }
+    It "never uses Invoke-Expression or reads RestartRequired" {
+        $script:Text | Should -Not -Match 'Invoke-Expression|\biex\b'
+        $script:Text | Should -Not -Match '\.RestartRequired\b'
+    }
+}
+
+Describe "PSScriptInfo" {
+    It "has version 1.0.0 and its own GUID, not the old scripts' GUIDs" {
+        $script:Text | Should -Match '\.VERSION 1\.0\.0'
+        $script:Text | Should -Match '\.GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b'
+        $script:Text | Should -Not -Match '2a8769c1-6be2-44f3-ae17-47b4138ea2fa|63ebd3a1-0d72-4090-9226-10db30d2e82f'
+    }
+    It "points <_> at the OZO-Lab-Implement-Prerequisites repository" -ForEach @("LICENSEURI", "PROJECTURI", "RELEASENOTES") {
+        $script:Text | Should -Match ("(?m)\." + $_ + " https://github\.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites(/\S*)?\r?$")
+    }
+    It "has the author, company and GPL-2.0-only copyright lines" {
+        $script:Text | Should -Match '\.AUTHOR Andy Lievertz <alievertz@onezeroone\.dev>'
+        $script:Text | Should -Match '\.COMPANYNAME One Zero One'
+        $script:Text | Should -Match ('(?m)^    \.COPYRIGHT ' + [Regex]::Escape('Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 2 only (GPL-2.0-only).') + '\r?$')
+    }
+}
+
+Describe "Parameters and help" {
+    BeforeAll {
+        $script:Help = Get-Help -Name $script:ScriptUnderTest -Full
+        $script:Command = Get-Command -Name $script:ScriptUnderTest
+        $script:ParamBlock = $script:Ast.ParamBlock
+    }
+    It "supports ShouldProcess with ConfirmImpact Medium and has no default parameter set" {
+        $Binding = $script:ParamBlock.Attributes | Where-Object { $_.TypeName.Name -eq "CmdletBinding" }
+        ($Binding.NamedArguments | Where-Object { $_.ArgumentName -eq "SupportsShouldProcess" }).Argument.Extent.Text | Should -Be '$true'
+        ($Binding.NamedArguments | Where-Object { $_.ArgumentName -eq "ConfirmImpact" }).Argument.Value | Should -Be "Medium"
+        @($Binding.NamedArguments | Where-Object { $_.ArgumentName -eq "DefaultParameterSetName" }).Count | Should -Be 0
+    }
+    It "has exactly the Customization and Installation parameter sets, each with its mandatory switch" {
+        @($script:Command.ParameterSets.Name | Sort-Object) | Should -Be @("Customization", "Installation")
+        ForEach ($Set in @("Customization", "Installation")) {
+            $Parameter = ($script:Command.ParameterSets | Where-Object { $_.Name -eq $Set }).Parameters | Where-Object { $_.Name -eq $Set }
+            $Parameter.IsMandatory | Should -BeTrue
+            $Parameter.ParameterType | Should -Be ([System.Management.Automation.SwitchParameter])
+        }
+    }
+    It "puts <Name> in <Sets>" -ForEach @(
+        @{ Name = "FeatureName"; Sets = "Customization,Installation" }
+        @{ Name = "InternalIP"; Sets = "Customization,Installation" }
+        @{ Name = "InternalSwitchName"; Sets = "Customization,Installation" }
+        @{ Name = "LocalGroup"; Sets = "Customization,Installation" }
+        @{ Name = "Member"; Sets = "Customization,Installation" }
+        @{ Name = "PrefixLength"; Sets = "Customization,Installation" }
+        @{ Name = "Subnet"; Sets = "Customization,Installation" }
+        @{ Name = "OscdimgExePath"; Sets = "Customization" }
+        @{ Name = "SimExePath"; Sets = "Customization" }
+        @{ Name = "WinAdkFileUri"; Sets = "Customization" }
+        @{ Name = "WinAdkPath"; Sets = "Customization" }
+        @{ Name = "LabPath"; Sets = "Customization" }
+        @{ Name = "LabZipPath"; Sets = "Customization" }
+        @{ Name = "LabReleaseUri"; Sets = "Customization" }
+        @{ Name = "EvaluationISOs"; Sets = "Customization" }
+        @{ Name = "CustomISOPaths"; Sets = "Installation" }
+    ) {
+        $Actual = @($script:Command.ParameterSets | Where-Object { $_.Parameters.Name -contains $Name } | ForEach-Object { $_.Name } | Sort-Object) -join ","
+        $Actual | Should -Be $Sets
+    }
+    It "keeps the old parameter name <Alias> as an alias of <Name>" -ForEach @(
+        @{ Name = "InternalSwitchName"; Alias = "HyperVSwitch" }
+        @{ Name = "LabPath"; Alias = "OZOADLabPath" }
+        @{ Name = "LabZipPath"; Alias = "OZOADLabZipPath" }
+        @{ Name = "LabReleaseUri"; Alias = "OZOADLabZipUri" }
+        @{ Name = "Member"; Alias = "Account" }
+    ) {
+        $script:Command.Parameters[$Name].Aliases | Should -Contain $Alias
+    }
+    It "has no alias for the dropped or retyped old parameters OZOADLabDirLike and OZOADLabISOs" {
+        $All = @($script:Command.Parameters.Values | ForEach-Object { $_.Name; $_.Aliases })
+        $All | Should -Not -Contain "OZOADLabDirLike"
+        $All | Should -Not -Contain "OZOADLabISOs"
+    }
+    It "defaults <Name> to <Default>" -ForEach @(
+        @{ Name = "FeatureName"; Default = '"Microsoft-Hyper-V-All"' }
+        @{ Name = "InternalIP"; Default = '"172.16.1.1"' }
+        @{ Name = "InternalSwitchName"; Default = '"OZO Lab NAT"' }
+        @{ Name = "LocalGroup"; Default = '"S-1-5-32-578"' }
+        @{ Name = "PrefixLength"; Default = '24' }
+        @{ Name = "Subnet"; Default = '"172.16.1.0"' }
+        @{ Name = "WinAdkFileUri"; Default = '"https://go.microsoft.com/fwlink/?linkid=2289980"' }
+        @{ Name = "WinAdkPath"; Default = '""' }
+        @{ Name = "LabPath"; Default = '(Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab")' }
+        @{ Name = "LabZipPath"; Default = '""' }
+        @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0"' }
+    ) {
+        $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
+        $Parameter.DefaultValue.Extent.Text | Should -Be $Default
+    }
+    It "never defaults to the ADK link that now serves the Windows Driver Kit, or to the latest OZO Lab release (PaulBlart M1, L3)" {
+        $script:Text | Should -Not -Match 'linkid=2128854'
+        $script:Text | Should -Not -Match 'releases/latest'
+    }
+    It "pins a SHA-256 hash for each default evaluation ISO (PaulBlart L4)" {
+        $Default = ($script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "EvaluationISOs" }).DefaultValue.Extent.Text
+        ([Regex]::Matches($Default, 'Sha256 = "[0-9A-F]{64}"')).Count | Should -Be 2
+    }
+    It "has a synopsis, a description, examples for both modes, inputs, outputs, links and notes" {
+        $script:Help.Synopsis | Should -Not -BeNullOrEmpty
+        ($script:Help.Description | Out-String) | Should -Match "3010"
+        (($script:Help.Description | Out-String) -replace '\s+', ' ') | Should -Match "Windows Server hosts are supported but untested"
+        ($script:Help.Examples | Out-String) | Should -Match "-Customization"
+        ($script:Help.Examples | Out-String) | Should -Match "-Installation"
+        ($script:Help.Examples | Out-String) | Should -Match ([Regex]::Escape("-Installation -Member 'CONTOSO\alice'"))
+        ($script:Help.parameters.parameter | Where-Object { $_.name -eq "Member" }).description | Out-String | Should -Match "expected to work, but haven't been tested"
+        ($script:Help.inputTypes | Out-String) | Should -Not -BeNullOrEmpty
+        ($script:Help.returnValues | Out-String) | Should -Match "OZOLabPrerequisiteResult"
+        ($script:Help.relatedLinks | Out-String) | Should -Match "github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites"
+        ($script:Help.alertSet | Out-String) | Should -Match "Administrator"
+    }
+    It "has the copyright and GPL-2.0-only notice in .NOTES, and nothing after it" {
+        $Notes = ($script:Help.alertSet | Out-String) -replace '\s+', ' '
+        $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only."))
+        $Notes.Trim() | Should -Match "for details\.$"
+    }
+    It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "EvaluationISOs", "CustomISOPaths") {
+        $Name = $_
+        $HelpText = (($script:Help.parameters.parameter | Where-Object { $_.name -eq $Name }).description | Out-String).Trim()
+        $HelpText | Should -Not -BeNullOrEmpty
+        $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
+        $HelpMessage = (($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq "Parameter" }).NamedArguments | Where-Object { $_.ArgumentName -eq "HelpMessage" }).Argument.Value
+        ($HelpText -replace '\s+', ' ') | Should -BeLike ($HelpMessage + "*")
+    }
+    It "explains which account is added in both modes' descriptions, so each role reads it (D5)" {
+        ([Regex]::Matches((($script:Help.Description | Out-String) -replace '\s+', ' '), [Regex]::Escape("The account added to the Hyper-V Administrators group is the one running the script."))).Count | Should -Be 2
+    }
+    It "documents WhatIf and Confirm" {
+        ForEach ($Name in @("WhatIf", "Confirm")) {
+            (($script:Help.parameters.parameter | Where-Object { $_.name -eq $Name }).description | Out-String).Trim() | Should -Not -BeNullOrEmpty
+        }
+    }
+}
+
+Describe "Parameter binding" {
+    BeforeAll {
+        Add-OZOTestFailClosedMock
+    }
+    BeforeEach {
+        Add-OZOTestMock
+    }
+    AfterEach {
+        Restore-OZOTestEnvironmentVariable
+    }
+    It "rejects <Case> before doing anything" -ForEach @(
+        @{ Case = "neither mode switch"; Arguments = @{} }
+        @{ Case = "both mode switches"; Arguments = @{ Customization = $true; Installation = $true } }
+        @{ Case = "an Installation parameter with -Customization"; Arguments = @{ Customization = $true; CustomISOPaths = "C:\x.iso" } }
+        @{ Case = "a Customization parameter with -Installation"; Arguments = @{ Installation = $true; LabPath = "C:\x" } }
+    ) {
+        { & $script:ScriptUnderTest @Arguments } | Should -Throw -ErrorId "AmbiguousParameterSet*"
+        Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
+    }
+    It "rejects an empty -<_>" -ForEach @("FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Subnet", "LabPath", "Member") {
+        $Arguments = @{ Customization = $true }
+        $Arguments[$_] = ""
+        { & $script:ScriptUnderTest @Arguments } | Should -Throw -ErrorId "ParameterArgumentValidationError*"
+        Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
+    }
+    It "rejects a prefix length of 33" {
+        { & $script:ScriptUnderTest -Installation -PrefixLength 33 } | Should -Throw -ErrorId "ParameterArgumentValidationError*"
+    }
+}
+
+Describe "Test seam" {
+    BeforeAll {
+        Add-OZOTestFailClosedMock
+    }
+    BeforeEach {
+        Add-OZOTestMock
+    }
+    AfterEach {
+        Restore-OZOTestEnvironmentVariable
+    }
+    It "loads the class without running anything when dot-sourced" {
+        $Loaded = & {
+            . $script:ScriptUnderTest -Installation
+            [OZOLabPrerequisites] -as [Type]
+        }
+        $Loaded | Should -Not -BeNullOrEmpty
+        Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
+        Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+    }
+}
