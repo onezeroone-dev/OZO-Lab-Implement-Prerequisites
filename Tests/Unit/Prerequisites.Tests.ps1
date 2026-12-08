@@ -531,6 +531,48 @@ Describe "ozo-lab-implement-prerequisites" {
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
             }
         }
+        Context "Desktop account identification (PaulBlart F3)" {
+            BeforeEach {
+                $script:ExplorerPath = Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe"
+            }
+            It "regression: refuses before any step when File Explorer runs as two accounts in the session, naming both" {
+                (Get-OZOTestState).Explorers = @(
+                    [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $script:ExplorerPath; OwnerSid = $script:CurrentSid }
+                    [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $script:ExplorerPath; OwnerSid = $script:OtherSid }
+                )
+                $Run = Invoke-Run -Parameters $script:Parameters
+                $Run.Steps | Should -Be @("Environment", "Summary")
+                (Get-Step $Run "Environment").Status | Should -Be "Failed"
+                (Get-Step $Run "Environment").Message | Should -Match ([Regex]::Escape("File Explorer runs as more than one account in this session (" + $script:CurrentName + " (" + $script:CurrentSid + ") and " + $script:OtherName + " (" + $script:OtherSid + "))"))
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 0 -Exactly
+                $Run.ExitCode | Should -Be 1
+            }
+            It "uses the one account when several File Explorer processes belong to it" {
+                (Get-OZOTestState).Explorers = @(
+                    [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $script:ExplorerPath; OwnerSid = $script:OtherSid }
+                    [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $script:ExplorerPath.ToUpperInvariant(); OwnerSid = $script:OtherSid }
+                )
+                (Get-OZOTestState).YesNo = "y"
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:OtherSid }
+            }
+            It "regression: ignores an explorer.exe that <Case>" -ForEach @(
+                @{ Case = "isn't Windows' own"; ExePath = "C:\Users\Public\explorer.exe" }
+                @{ Case = "doesn't report its path"; ExePath = $null }
+            ) {
+                (Get-OZOTestState).Explorers = @([PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExePath; OwnerSid = $script:OtherSid })
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Invoke-CimMethod -Times 0 -Exactly -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+            }
+            It "regression: treats an owner that isn't a well-formed SID as unknown" {
+                (Get-OZOTestState).DesktopSid = "S-1-5-21-1' OR 1=1"
+                $null = Invoke-Run -Parameters $script:Parameters
+                Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+                Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
+            }
+        }
         Context "-Member" {
             It "adds the account given as <Form>, without looking for a desktop account" -ForEach @(
                 @{ Form = "COMPUTER\user"; Value = { $script:OtherName }; Alias = $false }
@@ -705,6 +747,34 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "ADK").Status | Should -Be "Changed"
             ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "Unable to save a copy of the Windows ADK installer"
             @(Get-ChildItem -LiteralPath $script:Parameters.WinAdkPath -Force).Count | Should -Be 0
+        }
+        It "regression: replaces a hard link planted at -WinAdkPath without changing the file it leads to (PaulBlart F1)" {
+            $Victim = Join-Path -Path (Get-OZOTestState).Root -ChildPath "victim.txt"
+            [System.IO.File]::WriteAllText($Victim, "victim")
+            $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
+            $null = New-Item -ItemType HardLink -Path $script:Parameters.WinAdkPath -Value $Victim
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Changed"
+            [System.IO.File]::ReadAllText($Victim) | Should -Be "victim"
+            [System.IO.File]::ReadAllText($script:Parameters.WinAdkPath) | Should -Be "https://adk.invalid/adksetup"
+        }
+        It "regression: refuses a -WinAdkPath below a junction, and writes nothing where it leads (PaulBlart F1)" {
+            $Elsewhere = Join-Path -Path (Get-OZOTestState).Root -ChildPath "Elsewhere"
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "Link"
+            $null = New-Item -ItemType Directory -Path $Elsewhere
+            $null = New-Item -ItemType Junction -Path $Link -Value $Elsewhere
+            $script:Parameters.WinAdkPath = Join-Path -Path $Link -ChildPath "adksetup.exe"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Changed"
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape("Unable to save a copy of the Windows ADK installer at '" + $script:Parameters.WinAdkPath + "' ('" + $Link + "' is a junction or symbolic link"))
+            @(Get-ChildItem -LiteralPath $Elsewhere -Force).Count | Should -Be 0
+            [System.IO.Directory]::Delete($Link)
+        }
+        It "regression: gives the copy its permissions in the temporary folder, never at -WinAdkPath (PaulBlart F1)" {
+            $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { "$LiteralPath" -like ((Get-OZOTestState).Temp + "\ozo-lab-*\copy-*.partial") -and $AclObject.AreAccessRulesProtected -eq $true -and ((@($AclObject.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) | Sort-Object) -join ",") -eq ((@([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, "S-1-5-18", "S-1-5-32-544") | Sort-Object) -join ",") }
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { "$LiteralPath" -eq $script:Parameters.WinAdkPath }
         }
     }
 
@@ -1128,6 +1198,19 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("icacls """ + $script:LabPath + """ /remove:g *" + $script:CurrentSid + " /T /C"))
             (Get-AclFor $script:LabPath).GetSecurityDescriptorSddlForm("Access") | Should -Be $Before
             (Get-Step $Run "EvaluationISOs").Message | Should -Match "fix the problem the LabResources step reports"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "regression: refuses a rerun for a different operator even when the previous operator is a local administrator" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            # The previous operator, the running account, is listed as a local administrator
+            @((Get-OZOTestState).AdminMembers | ForEach-Object { $_.SID }) | Should -Contain $script:CurrentSid
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "the lab folder has one operator"
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Not -Match "that this script doesn't give"
             $Run.ExitCode | Should -Be 1
         }
         It "regression: refuses an extra permission for an account that isn't a local administrator, with the icacls command, and changes nothing" {

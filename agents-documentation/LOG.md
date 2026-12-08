@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (PaulBlart F1, F3, F5; D21)
+
+- Agents: Pshelly
+- `SaveOperatorCopy` copies and secures in temp, then moves; refuses reparse points on the path. Desktop account: only `%SystemRoot%\explorer.exe`, refuse on several accounts. Downloads: https-only manual redirects (`New-OZOLabHttpClient`).
+- New tests (F3 4+1, F1 3, F5 8 in `Download.Tests.ps1`, previous-operator-local-admin 1); 15 fail on the old script. 361/361 on 7, 5.1 and -NonInteractive. Not pushed.
+
 ## 2026-12-07 (D20 built, worktree `operator-access`)
 
 - Agents: Pshelly

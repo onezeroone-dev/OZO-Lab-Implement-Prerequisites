@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-07|1.0.0|Security: a copy saved with `-WinAdkPath` or `-LabZipPath` is made in the administrators-only temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved into place; a path inside a junction or symbolic link is refused with a warning, and a hard link at the path is replaced without touching the file it leads to.|
+|2026-Dec-07|1.0.0|Security: only Windows' own `explorer.exe` identifies the desktop account; if File Explorer runs as more than one account in the session (and `-Member` isn't given), the script stops before any step, naming the accounts.|
+|2026-Dec-07|1.0.0|Security: downloads follow redirects only to https addresses (at most 10); any other address is refused.|
 |2026-Dec-07|1.0.0|Changed: the operator (the account added to the Hyper-V Administrators group) can read the lab folder and edit `Builds\Client` and `Builds\Server` without elevating; `Mount` stays administrators-only. An existing administrators-only folder gets this access added. A folder set up for another operator, or with permissions for another account, is refused with the `icacls` command that removes them; a local administrator's extra permissions only cause a warning.|
 |2026-Dec-07|1.0.0|Added: downloads show a progress bar, except under `-NonInteractive`. Downloads no longer use `Invoke-WebRequest`.|
 |2026-Dec-07|1.0.0|Fixed: when the lab folder is refused, the evaluation ISO step says so, instead of saying the release must be extracted first.|

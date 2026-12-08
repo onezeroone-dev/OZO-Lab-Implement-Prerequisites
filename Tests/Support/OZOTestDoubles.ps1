@@ -293,6 +293,7 @@ Function Add-OZOTestMock {
         HypervisorPresent   = $true
         CommandLineArgs     = [String[]]@("pwsh.dll", "-NoProfile", "-File", "script.ps1")
         ExplorerMissing     = $false
+        Explorers           = $null
         DesktopSid          = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         OwnerReturnValue    = 0
         VmmsStatus          = "Running"
@@ -378,8 +379,9 @@ Function Add-OZOTestMock {
     # Mock the service and pending-restart checks; Test-Path is never mocked, so it runs for real on the TestDrive
     Mock -CommandName Get-CimInstance -MockWith { [PSCustomObject]@{ HypervisorPresent = $global:OZOTestState.HypervisorPresent } } -ParameterFilter { $ClassName -eq "Win32_ComputerSystem" }
     # Mock the desktop-account lookup: explorer.exe in this session, and its owner SID
-    Mock -CommandName Get-CimInstance -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { [PSCustomObject]@{ Name = "explorer.exe" } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
-    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $global:OZOTestState.DesktopSid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+    # Explorers, when set, lists fake explorer.exe processes, each with ExecutablePath and OwnerSid; otherwise there is one, Windows' own, owned by DesktopSid
+    Mock -CommandName Get-CimInstance -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { If ($null -ne $global:OZOTestState.Explorers) { $global:OZOTestState.Explorers } Else { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
+    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { $Sid = $global:OZOTestState.DesktopSid; If ($null -ne $InputObject.PSObject.Properties["OwnerSid"]) { $Sid = $InputObject.OwnerSid }; [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $Sid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
     Mock -CommandName Get-Service -MockWith { [PSCustomObject]@{ Name = "vmms"; Status = $global:OZOTestState.VmmsStatus } } -ParameterFilter { $Name -eq "vmms" }
     Mock -CommandName Get-Item -MockWith { If ($global:OZOTestState.PendingKey -eq $true) { [PSCustomObject]@{ Name = $LiteralPath } } } -ParameterFilter { "$LiteralPath" -like "HKLM:*" }
     # Mock the network commands

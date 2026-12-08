@@ -61,11 +61,11 @@
     .PARAMETER WinAdkFileUri
     Specifies the URI of the Windows ADK installer. Customization only. The default is the Windows ADK 10.1.26100 link from Microsoft Learn, "https://go.microsoft.com/fwlink/?linkid=2289980". The script runs the installer only if it has a valid Authenticode signature from Microsoft Corporation and its product name is "Windows Assessment and Deployment Kit".
     .PARAMETER WinAdkPath
-    Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
+    Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path; the script refuses a path inside a junction or symbolic link, and only warns.
     .PARAMETER LabPath
     Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it, apart from Builds\Client and Builds\Server: there, the operator (the account added to the Hyper-V Administrators group) can edit the answer files and build scripts, and create files and folders, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If another account has permissions the script doesn't give, the script stops and shows the icacls command that removes them; for a local administrator's account, it only warns, because a local administrator can change the folder anyway. If only the empty Mount folder is missing (Git doesn't keep empty folders, so a copy made from the repository lacks it), the script creates it, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
-    Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
+    Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path; the script refuses a path inside a junction or symbolic link, and only warns.
     .PARAMETER LabReleaseUri
     Specifies the GitHub API URI of the OZO Lab release to download. Customization only. The alias is OZOADLabZipUri. The default is the release that this version of the script was tested with.
     .PARAMETER LabReleaseCommit
@@ -224,13 +224,42 @@ Function Copy-OZOLabStream {
     return $Total
 }
 
+# New-OZOLabHttpClient function
+Function New-OZOLabHttpClient {
+    <#
+        .SYNOPSIS
+        Creates the HttpClient that Save-OZOLabDownload uses.
+        .DESCRIPTION
+        The client doesn't follow redirects itself, so Save-OZOLabDownload can check that every hop is https. It has no timeout, because an evaluation ISO takes a long time, and sends a generic User-Agent, which the GitHub API needs.
+        .EXAMPLE
+        $Client = New-OZOLabHttpClient
+        Creates the client.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Creates an object in memory; changes nothing.')]
+    [CmdletBinding()]
+    [OutputType("System.Net.Http.HttpClient")]
+    Param ()
+    # Load System.Net.Http, which Windows PowerShell 5.1 doesn't load by default, and create the handler without automatic redirects
+    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+    $Handler = New-Object -TypeName System.Net.Http.HttpClientHandler
+    $Handler.AllowAutoRedirect = $false
+    # Create the client; disposing it disposes the handler
+    $Client = New-Object -TypeName System.Net.Http.HttpClient -ArgumentList $Handler,$true
+    $Client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+    $Client.DefaultRequestHeaders.UserAgent.ParseAdd("ozo-lab-implement-prerequisites/1.0.0")
+    # Return the client without unrolling it
+    return $Client
+}
+
 # Save-OZOLabDownload function
 Function Save-OZOLabDownload {
     <#
         .SYNOPSIS
         Downloads a URI to a file, streaming it, with an optional progress bar.
         .DESCRIPTION
-        Replaces Invoke-WebRequest -OutFile, whose own progress bar makes large downloads very slow in Windows PowerShell 5.1. It follows redirects, sends a generic User-Agent (the GitHub API refuses requests without one), throws on an HTTP error, and replaces any file at OutFile.
+        Replaces Invoke-WebRequest -OutFile, whose own progress bar makes large downloads very slow in Windows PowerShell 5.1. It follows up to 10 redirects, and refuses any address, the first or a redirect, that isn't https. It sends a generic User-Agent (the GitHub API refuses requests without one), throws on an HTTP error, and replaces any file at OutFile.
         .PARAMETER Uri
         Specifies the URI to download.
         .PARAMETER OutFile
@@ -255,17 +284,36 @@ Function Save-OZOLabDownload {
     )
     # Load System.Net.Http, which Windows PowerShell 5.1 doesn't load by default
     Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
-    # Create the client; no timeout, because an evaluation ISO takes a long time
-    $Client = New-Object -TypeName System.Net.Http.HttpClient
-    $Client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
-    $Client.DefaultRequestHeaders.UserAgent.ParseAdd("ozo-lab-implement-prerequisites/1.0.0")
+    # Create the client, which doesn't follow redirects itself, so each hop can be checked for https
+    $Client = New-OZOLabHttpClient
     $Response = $null
     $InputStream = $null
     $OutputStream = $null
     # Try to download; the finally block releases the connection and the file
     Try {
-        # Read the headers first, so the body streams instead of loading into memory
-        $Response = $Client.GetAsync($Uri,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        # Follow at most 10 redirects by hand; every hop, the first included, must be https (PaulBlart F5)
+        [Uri] $Next = New-Object -TypeName System.Uri -ArgumentList $Uri
+        For ([Int32] $Hop = 0; $true; $Hop++) {
+            # Determine if this hop isn't https
+            If ($Next.IsAbsoluteUri -eq $false -Or $Next.Scheme -ne "https") {
+                throw ("Refusing to download from '" + $Next.OriginalString + "', because it isn't an https address.")
+            }
+            # Read the headers first, so the body streams instead of loading into memory
+            $Response = $Client.GetAsync($Next,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            [Int32] $Status = [Int32]$Response.StatusCode
+            # Determine if the response isn't a redirect with a location; then it is the download
+            If (@(301,302,303,307,308) -notcontains $Status -Or $null -eq $Response.Headers.Location) { break }
+            # Determine if there were too many redirects
+            If ($Hop -ge 10) {
+                throw ("Too many redirects downloading '" + $Uri + "'.")
+            }
+            # Resolve the location against this hop, release the redirect response and follow it
+            [Uri] $Location = $Response.Headers.Location
+            If ($Location.IsAbsoluteUri -eq $false) { $Location = New-Object -TypeName System.Uri -ArgumentList $Next,$Location }
+            $Next = $Location
+            $Response.Dispose()
+            $Response = $null
+        }
         $null = $Response.EnsureSuccessStatusCode()
         # Set the length, or -1 when the server didn't send one
         [Int64] $Length = -1
@@ -470,7 +518,16 @@ Class OZOLabPrerequisites {
             $this.TargetIsCurrent = ($Account.Sid -eq $this.CurrentUserSid)
         } Else {
             # No account given; find the desktop account, in case an administrator elevated for a standard user (over the shoulder)
-            [String] $Desktop = $this.GetDesktopSid()
+            [String[]] $DesktopSids = $this.GetDesktopSids()
+            # Determine if File Explorer runs as more than one account in this session; then the desktop account is unknown, so refuse (the human, 2026-12-07, PaulBlart F3)
+            If ($DesktopSids.Count -gt 1) {
+                # Several accounts; record the failure naming each, and return false
+                $this.AddResult("Environment","Failed",("File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [OZOLabPrerequisites]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell which account is signed in to the desktop. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again; or name the account with -Member."))
+                return $false
+            }
+            [String] $Desktop = ""
+            # Determine if one desktop account was found
+            If ($DesktopSids.Count -eq 1) { $Desktop = $DesktopSids[0] }
             # Determine if the desktop account differs from the account running the script
             If ([String]::IsNullOrEmpty($Desktop) -eq $false -And $Desktop -ne $this.CurrentUserSid) {
                 # Desktop account differs; keep it, to offer it in the LocalGroup step
@@ -482,31 +539,36 @@ Class OZOLabPrerequisites {
         $this.AddResult("Environment","Satisfied","Interactive Administrator session.")
         return $true
     }
-    # METHODS: GetDesktopSid method
-    Hidden [String] GetDesktopSid() {
-        # Try to read the owner SID of explorer.exe in this session; never guess the desktop account
+    # METHODS: TestSidFormat static method
+    static [Boolean] TestSidFormat([String]$Sid) {
+        # Return whether the text is a SID made only of S-1- and digits and hyphens
+        return ($Sid -match '^S-1-[0-9-]+$')
+    }
+    # METHODS: GetDesktopSids method
+    Hidden [String[]] GetDesktopSids() {
+        # Try to read the owner SIDs of the Windows File Explorer processes in this session; only $Env:SystemRoot\explorer.exe counts, so a program named explorer.exe elsewhere can't pose as the desktop; never guess the desktop account
+        [System.Collections.Generic.List[String]] $Sids = @()
         Try {
             # Get this session's explorer.exe processes
             [Int32] $SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-            $Explorer = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)
-            # Determine if explorer.exe isn't running in this session
-            If ($Explorer.Count -eq 0) {
-                # Explorer isn't running; return an empty string
-                return ""
+            [String] $ExplorerPath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe")
+            # Iterate over them; skip any that isn't Windows' own
+            ForEach ($Explorer in @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)) {
+                If ([String]::IsNullOrEmpty([String]$Explorer.ExecutablePath) -eq $true -Or [String]::Equals([String]$Explorer.ExecutablePath,$ExplorerPath,[System.StringComparison]::OrdinalIgnoreCase) -eq $false) { continue }
+                $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -ErrorAction Stop
+                # Determine if the owner couldn't be read; then the desktop account is unknown
+                If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [OZOLabPrerequisites]::TestSidFormat([String]$Owner.Sid) -eq $false) {
+                    return [String[]]@()
+                }
+                # Keep each owner once
+                If ($Sids -notcontains [String]$Owner.Sid) { $Sids.Add([String]$Owner.Sid) }
             }
-            # Explorer is running; get its owner
-            $Owner = Invoke-CimMethod -InputObject $Explorer[0] -MethodName GetOwnerSid -ErrorAction Stop
-            # Determine if the owner couldn't be read
-            If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [String]::IsNullOrEmpty([String]$Owner.Sid) -eq $true) {
-                # Owner couldn't be read; return an empty string
-                return ""
-            }
-            # Success; return the owner SID
-            return [String]$Owner.Sid
         } Catch {
-            # Failure; return an empty string
-            return ""
+            # Failure; the desktop account is unknown
+            return [String[]]@()
         }
+        # Return the owners
+        return $Sids.ToArray()
     }
     # METHODS: ResolveAccount static method
     static [PSCustomObject] ResolveAccount([String]$Account,[String]$ComputerName) {
@@ -2204,10 +2266,35 @@ Class OZOLabPrerequisites {
             # No path; there is nothing to save
             return
         }
-        # Try to copy the file; a failure only warns, because the file in the temporary folder has already been used
+        # Try to save the copy; a failure only warns, because the file in the temporary folder has already been used. The copy is made and given its permissions in the temporary folder, which only administrators can change, and then moved; nothing is written through the operator's path, which another account may control (PaulBlart F1)
         Try {
-            # Copy with .NET, which replaces a file there and fails if a folder has that name; Copy-Item would copy the file inside the folder instead
-            [System.IO.File]::Copy($Source,$this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Destination),$true)
+            [String] $FullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Destination)
+            # Iterate over the destination's folder and every folder above it; refuse a junction or symbolic link (a reparse point), read without following it
+            $Folder = [System.IO.Directory]::GetParent($FullPath)
+            While ($null -ne $Folder) {
+                If (([System.IO.File]::GetAttributes($Folder.FullName) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    throw ("'" + $Folder.FullName + "' is a junction or symbolic link; give a path in an ordinary folder")
+                }
+                $Folder = $Folder.Parent
+            }
+            # Determine if something is already at the path; replace an ordinary file, as earlier versions did, by deleting its name (which never changes a file a hard link leads to), and refuse anything else
+            If ([System.IO.File]::Exists($FullPath) -eq $true -Or [System.IO.Directory]::Exists($FullPath) -eq $true) {
+                If (([System.IO.File]::GetAttributes($FullPath) -band ([System.IO.FileAttributes]::ReparsePoint -bor [System.IO.FileAttributes]::Directory)) -ne 0) {
+                    throw ("'" + $FullPath + "' is a folder, junction or symbolic link")
+                }
+                [System.IO.File]::Delete($FullPath)
+            }
+            # Copy into the temporary folder under a new name, and give the copy full control for the operator, Administrators and SYSTEM, nothing inherited
+            [String] $Staged = Join-Path -Path $this.GetTempDirectory() -ChildPath ("copy-" + [Guid]::NewGuid().Guid + ".partial")
+            [System.IO.File]::Copy($Source,$Staged,$false)
+            $Security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            $Security.SetAccessRuleProtection($true,$false)
+            ForEach ($Sid in @(@($this.TargetSid,"S-1-5-32-544","S-1-5-18") | Where-Object { [String]::IsNullOrEmpty($_) -eq $false } | Select-Object -Unique)) {
+                $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid),"FullControl","Allow"))
+            }
+            Set-Acl -LiteralPath $Staged -AclObject $Security -Confirm:$false -ErrorAction Stop
+            # Move it into place with .NET, which fails rather than replace anything that appeared at the path meanwhile
+            [System.IO.File]::Move($Staged,$FullPath)
             $this.ozoLogger.Write(("Saved a copy of the " + $What + " at '" + $Destination + "'."),"Information")
             # Success
         } Catch {

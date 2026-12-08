@@ -179,6 +179,13 @@ to scan for control characters after a scripted edit is in the global
   icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"
   ```
 
+## Security fixes (D21, 2026-12-07)
+
+- `Tests/Unit/Download.Tests.ps1` loads `Copy-OZOLabStream`, `New-OZOLabHttpClient` and `Save-OZOLabDownload` from the script's AST (the other suites mock `Save-OZOLabDownload`), and mocks `New-OZOLabHttpClient` with a fake client whose `GetAsync` returns `Task.FromResult`. Against the old script the file fails whole (no `New-OZOLabHttpClient`). **Verified**.
+- The fake explorer.exe now carries `ExecutablePath`; `OZOTestState.Explorers` lists several, each with `OwnerSid`, which the `GetOwnerSid` mock returns. **Verified** (suite).
+- The F1 tests use a real hard link and a real junction in the TestDrive (both work unelevated); `Set-Acl` stays mocked. **Verified**.
+- Cross-volume `File.Move` (temp on C:, `-WinAdkPath` on another drive) copies and deletes; the copy then likely inherits the destination's ACL rather than keeping the protected one. **Inferred**, not tested.
+
 ## Operator access (D20, built 2026-12-07 in worktree `operator-access`)
 
 - **Test doubles:** the fake `Set-Acl` now records each access list in `OZOTestState.Acls` (keyed by path, with the staging `.xxxxxxxx.partial` segment stripped, because `Directory.Move` keeps ACLs) and the fake `Get-Acl` returns it, so reruns see the migrated layout. Tests that set `.Acl` after a first run must `.Acls.Clear()` first. Downloads go through `Save-OZOLabDownload`, which the doubles mock instead of `Invoke-WebRequest`. **Verified** (suite).
