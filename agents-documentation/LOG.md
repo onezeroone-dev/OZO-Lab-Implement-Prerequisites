@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (D20 built, D21, real migration)
+
+- Agents: consultant, Pshelly, PaulBlart, Contesta
+- Pshelly built D20 (operator access) and D21 (PaulBlart's F1/F3/F5); PaulBlart reviewed both and the 0x116 Builds grant. Contesta: green and sound with gaps, filled. Real run: migration of an existing folder, Explorer access verified. 365/365.
+
 ## 2026-12-07 (Explorer New menu rights)
 
 - Agents: Pshelly
