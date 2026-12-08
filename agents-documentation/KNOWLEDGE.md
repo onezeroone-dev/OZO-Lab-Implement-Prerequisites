@@ -150,20 +150,20 @@ to scan for control characters after a scripted edit is in the global
 - **Commands** (elevated PowerShell on `ZA-XPS-8940`; the human chose this for
   the pre-release build test, global OVERVIEW.md). `git archive` makes the
   same tree as GitHub's release zipball, from the committed `development`
-  branch. Remove any earlier `C:\ozo-lab` first. **Verified** that these
-  lines satisfy the script's check (2026-12-07). **But they break the build**
-  (2026-12-07): Customize-ISOs' oscdimg then failed with `ERROR: Failure
-  getting file information for file "\\?\C:\ozo-lab\Builds\Client\Autounattend.xml"`,
-  `Error 5: Access is denied`, even elevated. **Hypothesis:** with `/T`, the
-  second `icacls` line strips each extracted file's inherited ACEs and doesn't
-  leave a usable grant on files, so even Administrators can't read them
-  (files the script copied in later inherit normally, which fits). Check with
-  `icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"` (elevated). If it
-  is confirmed, drop `/T` from the second line (the children only inherit),
-  and repair an existing folder with `icacls "C:\ozo-lab\*" /reset /T /C`
-  (never `/reset` the root itself: it would inherit from `C:\` again). The
-  script's checks look at the root's ACL, so they don't notice files that
-  are *more* restricted.
+  branch. Remove any earlier `C:\ozo-lab` first.
+- **The first version of these commands broke the build** (2026-12-07). Its
+  second `icacls` line ended in `/T`. That passed the script's check (which
+  reads only the root's ACL), but Customize-ISOs' oscdimg then failed even
+  elevated: `ERROR: Failure getting file information for file
+  "\\?\C:\ozo-lab\Builds\Client\Autounattend.xml"`, `Error 5: Access is
+  denied`. **Verified** cause: `icacls` on that file listed no ACEs at all
+  (an empty DACL), so nobody could read it. With `/T`, `/inheritance:r`
+  stripped every extracted file's inherited ACEs. Files the script copied in
+  later inherited normally. **Fix:** no `/T` on that line; the children hold
+  only inherited ACEs, so they take the root's new ones. **Inferred** that
+  icacls propagates them; the last command below checks it. To repair an
+  existing folder instead: `icacls "C:\ozo-lab\*" /reset /T /C` (never
+  `/reset` the root itself, which would inherit from `C:\` again).
 
   ```powershell
   $Src = "$HOME\Git\Orchestrator\OZO-Lab"
@@ -173,5 +173,8 @@ to scan for control characters after a scripted edit is in the global
   # ISO normally comes with the release; Mount is optional, the script creates it (D19)
   New-Item -ItemType Directory -Path "C:\ozo-lab\ISO" -Force
   icacls "C:\ozo-lab" /setowner "*S-1-5-32-544" /T /C
-  icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /T /C
+  # No /T here: it would strip the inherited ACEs from every file (empty DACL)
+  icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
+  # Check: should list BUILTIN\Administrators:(I)(F) and NT AUTHORITY\SYSTEM:(I)(F)
+  icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"
   ```

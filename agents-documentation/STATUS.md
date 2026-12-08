@@ -20,7 +20,7 @@ test with a hand-filled lab folder". `.gitattributes` added (CRLF).
 Then two problems: the operator can't open the admin-only folder in
 unelevated File Explorer to edit `Builds` (design in D20, mostly decided),
 and Customize-ISOs' oscdimg got "Access is denied" on the release files,
-probably from the hand-fill `icacls` commands (KNOWLEDGE.md, Hypothesis).
+from the hand-fill `icacls` commands (KNOWLEDGE.md, Verified; corrected).
 
 **Tests:** 313/313 on pwsh 7, 5.1 and 7 `-NonInteractive`, PSSA 0 (Pshelly,
 2026-12-07, after D19). Contesta hasn't audited D19's four tests yet.
@@ -28,17 +28,15 @@ Commands in [KNOWLEDGE.md](KNOWLEDGE.md).
 
 ## Blocker
 
-D20 item 1 (staging or lock `Builds` during the build) is the human's call;
-Pshelly's D20 work waits for it.
+None. D20 is fully decided (staging; SIM runs as Administrator).
 
 ## Next steps
 
-1. **Diagnose the access-denied files** (the human, elevated):
-   `icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"`. If Administrators
-   is missing, the hypothesis holds: fix the commands in KNOWLEDGE.md (drop
-   `/T` from the second `icacls` line), repair with
-   `icacls "C:\ozo-lab\*" /reset /T /C`, and record it as Verified.
-2. **Pshelly builds D20** once item 1 is settled: operator ACL on a new
+1. **Re-create `C:\ozo-lab`** (the human) with the corrected commands in
+   KNOWLEDGE.md (cause **Verified** 2026-12-07: empty DACL from `/T`),
+   keeping the downloaded ISOs aside; then `-Customization` (expect
+   "created Mount", ISOs Satisfied) and Customize-ISOs (its STATUS).
+2. **Pshelly builds D20** after that run: operator ACL on a new
    folder (added to the staging copy before the move); migration of an
    existing strictly admin-only folder; operator mismatch refused; extra
    ACEs handled as D20 says; `Mount` created admin-only; `TestLabAcl` and
@@ -72,7 +70,4 @@ Pshelly's D20 work waits for it.
 
 ## Open questions
 
-- D20 item 1: staging, or lock `Builds` during the build (global OVERVIEW.md).
-- Can Windows SIM, *unelevated*, create its catalog next to a WIM the
-  operator can only read? The human's test as Administrator doesn't answer
-  it. If not, the operator also gets Modify on `WIM\<edition>`.
+- None.

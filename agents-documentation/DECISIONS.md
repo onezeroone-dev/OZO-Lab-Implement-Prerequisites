@@ -131,10 +131,10 @@ supersedes the old one, and note that in the old entry.
 - **Scope:** `Mount` only, by the human's choice; not extended to `ISO` or other folders.
 - **Revisit if:** another empty folder becomes necessary, or OZO-Lab starts shipping `Mount`.
 
-## D20: The operator can read the lab folder and edit `Builds` (2026-12-07, partly open)
+## D20: The operator can read the lab folder and edit `Builds` (2026-12-07)
 
 - **Decision:** The human's answers to PaulBlart's "(b) plus staging" design; full record in the global OVERVIEW.md, "Operator access to the lab folder". For this repo: the operator is the account `-Member` resolves (the same one added to Hyper-V Administrators). A new lab folder gets Administrators and SYSTEM Full, the operator ReadAndExecute on the whole tree, and the operator Modify inside `Builds\Client` and `Builds\Server` (no DELETE on those two folders; an OWNER RIGHTS ACE limited to Modify). `ISO` and `WIM` stay read-only for the operator; `Mount` is admin-only (the human). An existing strictly admin-only folder is migrated to this layout after it passes the strict check (amends D12 and D19's "never changes an existing folder's permissions"). A rerun with a different operator is refused, naming both accounts. An extra ACE for a local administrator is accepted with a warning; any other extra ACE is refused with the account's name and the exact `icacls "<lab>" /remove:g <SID> /T /C` command.
 - **Why:** The build test showed that the admin-only folder can't be opened in unelevated File Explorer, and the customization operator has to edit the answer files and build scripts. PaulBlart rated what remains Low (a split-token operator is the same person; a standard-user operator already has near-admin rights through Hyper-V Administrators).
 - **Alternatives:** Modify on the whole folder (elevated writes become redirectable); an elevated editor (Explorer can't practically run elevated); a separate user-editable folder in the profile (same security, more moving parts, wrong profile when elevating with another admin's credentials).
-- **Open:** whether Customize-ISOs builds in staging or locks `Builds` during the build (global OVERVIEW.md, item 1); and whether Windows SIM, unelevated, can create its catalog next to a read-only WIM (if not, the operator also gets Modify on `WIM\<edition>`).
-- **Not built yet.** Pshelly builds it once item 1 is settled.
+- **Settled 2026-12-07:** Customize-ISOs builds in staging (global OVERVIEW.md, item 1). `WIM` stays read-only for the operator: Windows SIM is meant to run as Administrator (the human).
+- **Not built yet.** Pshelly builds it.
