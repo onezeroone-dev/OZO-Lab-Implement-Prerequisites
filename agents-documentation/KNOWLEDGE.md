@@ -140,15 +140,30 @@ to scan for control characters after a scripted edit is in the global
   Admin-only means owned by Administrators or SYSTEM, no other account has
   access, and no junctions or symbolic links (`TestLabAcl`). The download
   path itself creates `ISO` and `Mount` and sets Administrators as owner.
-  **Verified** by the unit suite (mocked ACLs), 2026-12-07; not yet run on a
-  real lab folder. Found in the build test: `git archive` leaves out `Mount`,
+  **Verified** on the real host in the build test, 2026-12-07: "LabResources:
+  Changed. 'C:\ozo-lab' is complete and restricted to administrators; created
+  Mount.", then both evaluation ISOs downloaded and matched their pins, and a
+  rerun came back all Satisfied, re-checking both ISO hashes. A plain
+  Explorer copy of the repo was refused: "it isn't owned by Administrators or
+  SYSTEM" (also **Verified**). Found in the build test: `git archive` leaves out `Mount`,
   because Git doesn't store empty folders (OZO-Lab tracks `ISO/.gitinclude`).
 - **Commands** (elevated PowerShell on `ZA-XPS-8940`; the human chose this for
   the pre-release build test, global OVERVIEW.md). `git archive` makes the
   same tree as GitHub's release zipball, from the committed `development`
-  branch. Remove any earlier `C:\ozo-lab` first. **Inferred** that the
-  `icacls` lines satisfy `EnsureLabAcl`; if they don't, the script refuses
-  with a message and changes nothing.
+  branch. Remove any earlier `C:\ozo-lab` first. **Verified** that these
+  lines satisfy the script's check (2026-12-07). **But they break the build**
+  (2026-12-07): Customize-ISOs' oscdimg then failed with `ERROR: Failure
+  getting file information for file "\\?\C:\ozo-lab\Builds\Client\Autounattend.xml"`,
+  `Error 5: Access is denied`, even elevated. **Hypothesis:** with `/T`, the
+  second `icacls` line strips each extracted file's inherited ACEs and doesn't
+  leave a usable grant on files, so even Administrators can't read them
+  (files the script copied in later inherit normally, which fits). Check with
+  `icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"` (elevated). If it
+  is confirmed, drop `/T` from the second line (the children only inherit),
+  and repair an existing folder with `icacls "C:\ozo-lab\*" /reset /T /C`
+  (never `/reset` the root itself: it would inherit from `C:\` again). The
+  script's checks look at the root's ACL, so they don't notice files that
+  are *more* restricted.
 
   ```powershell
   $Src = "$HOME\Git\Orchestrator\OZO-Lab"

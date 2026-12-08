@@ -35,8 +35,8 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05)
-- PaulBlart: security review (M1 ADK check, L1-L5); D12 confirmation and re-check, M-new, R1 (2026-12-05)
+- Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05); missing Mount, D19 (2026-12-07)
+- PaulBlart: security review (M1 ADK check, L1-L5); D12 confirmation and re-check, M-new, R1 (2026-12-05); operator access design, D20 (2026-12-07)
 - Linny: Hyper-V host networking and address-plan review (2026-12-05)
 - Dinny: operator-experience review of the prerequisites flow; -Member design (2026-12-05)
 - Commela: documentation and comment review; README, CHANGELOG, help and comments for 1.0.0 (2026-12-05)

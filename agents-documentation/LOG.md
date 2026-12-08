@@ -2,9 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
-## 2026-12-07 (build test: missing Mount)
+## 2026-12-07 (build test: missing Mount, operator access)
 
-- Agents: consultant, Pshelly
+- Agents: consultant, Pshelly, PaulBlart
+- Build test on `ZA-XPS-8940`: `-Customization` refused a plain Explorer copy on ownership, then (hand-filled folder) created Mount, downloaded both evaluation ISOs with matching hashes; a rerun was all Satisfied. The consultant added `.gitattributes` (CRLF).
+- The operator can't open the admin-only folder in unelevated Explorer. PaulBlart recommended "(b) plus staging"; the human answered items 2-8 (D20); item 1 open. Customize-ISOs then hit "Access is denied" on the release files, probably from the hand-fill `icacls /T` (KNOWLEDGE.md).
 - The build test failed at LabResources: the hand-filled `C:\ozo-lab` lacked `Mount`, because Git doesn't store empty folders. The human decided the script creates a missing `Mount` (D19); Pshelly added `NewLabMount` and split `EnsureLabAcl` into `TestLabAcl`, with four tests (313/313 on 7, 5.1 and -NonInteractive, exit 0; PSSA 0; the new tests fail on the old code).
 
 ## 2026-12-05 (OZO Lab rework, phase 2 step 4: Contesta's audit)
