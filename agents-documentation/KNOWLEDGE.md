@@ -179,6 +179,12 @@ to scan for control characters after a scripted edit is in the global
   icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"
   ```
 
+## File Explorer's New menu (2026-12-07)
+
+- **Verified** (Pshelly, unelevated probe on 7 and 5.1, scratch folder with a protected ACL: own SID ReadAndExecute+Synchronize (CI,OI) plus a folder-only entry): opening the folder with `CreateFileW(FILE_GENERIC_WRITE = 0x120116, FILE_FLAG_BACKUP_SEMANTICS)` fails with error 5 when the folder-only entry is 0x6, and succeeds when it is 0x116.
+- **Inferred** that Explorer's New menu checks for that generic write access (or those four write rights) on the folder: a Super User answer says a populated New menu needs all four write permissions (create files/write data, create folders/append data, write attributes, write extended attributes); no Microsoft documentation found. **Not yet confirmed in Explorer**: the human should check New > Text Document in `Builds\Client` after the next run.
+- Tests: .NET adds Synchronize (0x100000) to every Allow entry it builds, so compare a self grant with Synchronize masked off.
+
 ## Security fixes (D21, 2026-12-07)
 
 - `Tests/Unit/Download.Tests.ps1` loads `Copy-OZOLabStream`, `New-OZOLabHttpClient` and `Save-OZOLabDownload` from the script's AST (the other suites mock `Save-OZOLabDownload`), and mocks `New-OZOLabHttpClient` with a fake client whose `GetAsync` returns `Task.FromResult`. Against the old script the file fails whole (no `New-OZOLabHttpClient`). **Verified**.

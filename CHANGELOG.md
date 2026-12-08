@@ -2,6 +2,7 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-07|1.0.0|Fixed: File Explorer's New menu in `Builds\Client` and `Builds\Server` offered only Folder for the operator. The operator now also gets WriteAttributes and WriteExtendedAttributes on those two folders themselves (still no Delete or permission changes). A lab folder set up earlier gets them on the next run, reported as Changed.|
 |2026-Dec-07|1.0.0|Security: a copy saved with `-WinAdkPath` or `-LabZipPath` is made in the administrators-only temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved into place; a path inside a junction or symbolic link is refused with a warning, and a hard link at the path is replaced without touching the file it leads to.|
 |2026-Dec-07|1.0.0|Security: only Windows' own `explorer.exe` identifies the desktop account; if File Explorer runs as more than one account in the session (and `-Member` isn't given), the script stops before any step, naming the accounts.|
 |2026-Dec-07|1.0.0|Security: downloads follow redirects only to https addresses (at most 10); any other address is refused.|

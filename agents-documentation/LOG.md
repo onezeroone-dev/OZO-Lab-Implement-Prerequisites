@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (Explorer New menu rights)
+
+- Agents: Pshelly
+- `CreateRights` 0x6 → 0x116 (+ WriteAttributes, WriteExtendedAttributes) on Builds\Client and Builds\Server themselves; earlier layouts migrate as Changed, rerun Satisfied. Effective FILE_GENERIC_WRITE verified by an unelevated probe; Explorer's behaviour inferred (forum source), to be confirmed on the host. 3 new tests, all fail on the old script. PaulBlart to review.
+
 ## 2026-12-07 (Contesta's audit gaps)
 
 - Agents: Pshelly

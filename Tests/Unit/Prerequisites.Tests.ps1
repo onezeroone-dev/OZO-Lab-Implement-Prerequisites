@@ -1104,6 +1104,33 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters = New-OZOTestEnvironment -Mode Customization
             $script:LabPath = $script:Parameters.LabPath
         }
+        It "regression: gives the operator, on each Builds folder itself, exactly create files and folders and write attributes and extended attributes, as File Explorer's New menu needs" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Expected = [Int64]([System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes)
+            ForEach ($Build in @("Builds\Client", "Builds\Server")) {
+                $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath $Build)) -Sid $script:CurrentSid
+                # .NET adds Synchronize to every Allow entry; it grants no write
+                ($Grant.Self -band (-bnot [Int64]0x100000)) | Should -Be $Expected -Because "$Build itself"
+            }
+        }
+        It "regression: adds the New menu rights to a folder with the earlier D20 layout, reports Changed, and a rerun is Satisfied" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            # Turn Builds\Client back into the earlier layout: create files and folders only on the folder itself
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            $Acl = Get-AclFor $Build
+            ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
+                If ($Rule.IdentityReference.Value -eq $script:CurrentSid -and [Int32]$Rule.InheritanceFlags -eq 0) { $null = $Acl.RemoveAccessRuleSpecific($Rule) }
+            }
+            $Acl.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $script:CurrentSid), ([System.Security.AccessControl.FileSystemRights]6), "None", "None", "Allow"))
+            ((Get-Grant -Acl (Get-AclFor $Build) -Sid $script:CurrentSid).Self -band (-bnot [Int64]0x100000)) | Should -Be 6
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("edit Builds\Client"))
+            (Get-Step $Run "LabResources").Message | Should -Not -Match ([Regex]::Escape("edit Builds\Server"))
+            ((Get-Grant -Acl (Get-AclFor $Build) -Sid $script:CurrentSid).Self -band (-bnot [Int64]0x100000)) | Should -Be 278
+            $Rerun = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Rerun "LabResources").Status | Should -Be "Satisfied"
+        }
         It "regression: gives the operator read and list on a new lab folder, before it is moved into place" {
             $null = Invoke-Run -Parameters $script:Parameters
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") -and $null -ne $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
@@ -1690,6 +1717,11 @@ Describe "OZOLabPrerequisites static methods" {
             # Modify doesn't reach the folder itself, so the operator can't delete it
             $script:Class::TestGrant($Acl, $script:Sid, $script:Class::ModifyRights, $true, $false) | Should -BeFalse
             $script:Class::TestGrant($Acl, "S-1-3-4", $script:Class::ModifyRights, $false, $true) | Should -BeFalse
+        }
+        It "regression: CreateRights is exactly WriteData, AppendData, WriteExtendedAttributes and WriteAttributes, and never DELETE, DeleteSubdirectoriesAndFiles, WRITE_DAC or WRITE_OWNER" {
+            [Int64]$script:Class::CreateRights | Should -Be 0x116
+            ForEach ($Bit in @(0x40, 0x10000, 0x40000, 0x80000)) { ([Int64]$script:Class::CreateRights -band $Bit) | Should -Be 0 }
+            $script:Class::TestRightsWithin([Int64]$script:Class::CreateRights, $script:Class::ModifyRights) | Should -BeTrue
         }
         It "builds the icacls removal command with a * before the SID" {
             $script:Class::GetIcaclsRemoval("C:\ozo-lab", $script:Sid) | Should -Be ('icacls "C:\ozo-lab" /remove:g *' + $script:Sid + ' /T /C')
