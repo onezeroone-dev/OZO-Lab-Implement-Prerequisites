@@ -770,6 +770,15 @@ Describe "ozo-lab-implement-prerequisites" {
             @(Get-ChildItem -LiteralPath $Elsewhere -Force).Count | Should -Be 0
             [System.IO.Directory]::Delete($Link)
         }
+        It "regression: doesn't replace a file that appears at -WinAdkPath while the copy is prepared, and only warns (PaulBlart F1)" {
+            $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
+            # The file appears between the checks and the move: while the copy's permissions are set in the temporary folder
+            Mock -CommandName Set-Acl -RemoveParameterType AclObject -ParameterFilter { "$LiteralPath" -like "*\copy-*.partial" } -MockWith { [System.IO.File]::WriteAllText((Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"), "planted") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Changed"
+            [System.IO.File]::ReadAllText($script:Parameters.WinAdkPath) | Should -Be "planted"
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape("Unable to save a copy of the Windows ADK installer at '" + $script:Parameters.WinAdkPath + "'"))
+        }
         It "regression: gives the copy its permissions in the temporary folder, never at -WinAdkPath (PaulBlart F1)" {
             $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
             $null = Invoke-Run -Parameters $script:Parameters

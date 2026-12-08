@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (Contesta's audit gaps)
+
+- Agents: Pshelly
+- Tests only: a file planted at `-WinAdkPath` while the copy is prepared (in the `Set-Acl` mock) is not replaced, and only warns; kills the mutant `File.Move` → `File.Copy(..., $true)`.
+
 ## 2026-12-07 (PaulBlart F1, F3, F5; D21)
 
 - Agents: Pshelly
