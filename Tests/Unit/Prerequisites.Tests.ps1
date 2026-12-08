@@ -234,7 +234,8 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run.ExitCode | Should -Be 1
         }
         It "fails when the installation throws" {
-            Mock -CommandName Install-WindowsFeature -MockWith { Write-Error -Message "Injected install failure" }
+            # Stop explicitly: with RSAT installed, pwsh 7 loads ServerManager through the Windows PowerShell compatibility proxy, whose functions aren't advanced, so a mock of one takes -ErrorAction as an ordinary parameter
+            Mock -CommandName Install-WindowsFeature -MockWith { Write-Error -Message "Injected install failure" -ErrorAction Stop }
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "Feature").Message | Should -Match "Injected install failure"
         }
@@ -1094,6 +1095,15 @@ Describe "ozo-lab-implement-prerequisites" {
                 }
                 $Grant
             }
+            # Edit-SelfRule function; replaces an account's entries that apply only to a folder itself (no inheritance) with one entry of the given rights, in the access list the fake Get-Acl returns
+            Function Edit-SelfRule {
+                Param ([String]$Path, [String]$Sid, [System.Security.AccessControl.FileSystemRights]$Rights)
+                $Acl = Get-AclFor $Path
+                ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
+                    If ($Rule.IdentityReference.Value -eq $Sid -and [Int32]$Rule.InheritanceFlags -eq 0) { $null = $Acl.RemoveAccessRuleSpecific($Rule) }
+                }
+                $Acl.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), $Rights, "None", "None", "Allow"))
+            }
             # Rights, from the FileSystemRights enumeration
             $script:Read = [Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute
             $script:Modify = [Int64][System.Security.AccessControl.FileSystemRights]::Modify
@@ -1130,6 +1140,8 @@ Describe "ozo-lab-implement-prerequisites" {
             ((Get-Grant -Acl (Get-AclFor $Build) -Sid $script:CurrentSid).Self -band (-bnot [Int64]0x100000)) | Should -Be 278
             $Rerun = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Rerun "LabResources").Status | Should -Be "Satisfied"
+            # The default operator is a local administrator, so rights beyond the layout would only warn; none of the runs may warn about them
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Not -Match "that this script doesn't give"
         }
         It "regression: gives the operator read and list on a new lab folder, before it is moved into place" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1151,6 +1163,8 @@ Describe "ozo-lab-implement-prerequisites" {
             ($Grant.Self -band $script:Delete) | Should -Be 0
             ($Grant.Files -band $script:Modify) | Should -Be $script:Modify
             ($Grant.Folders -band $script:Modify) | Should -Be $script:Modify
+            # Modify inside, and nothing beyond Modify and Synchronize
+            (($Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Modify -bor 0x100000))) | Should -Be 0
             $Owner = Get-Grant -Acl $Acl -Sid "S-1-3-4"
             $Owner.Self | Should -Be 0
             ($Owner.Files -band $script:Modify) | Should -Be $script:Modify
@@ -1173,7 +1187,13 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:OtherSid).Self | Should -Not -Be 0
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Be 0
-            (Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Client")) -Sid $script:OtherSid).Files | Should -Not -Be 0
+            $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Client")) -Sid $script:OtherSid
+            ($Grant.Files -band $script:Modify) | Should -Be $script:Modify
+            ($Grant.Folders -band $script:Modify) | Should -Be $script:Modify
+            (($Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Modify -bor 0x100000))) | Should -Be 0
+            # This operator isn't a local administrator, so a rerun refuses anything beyond the layout
+            $Rerun = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Rerun "LabResources").Status | Should -Be "Satisfied"
         }
         It "regression: migrates an existing strictly admin-only folder after checking it, and keeps its files" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1190,6 +1210,8 @@ Describe "ozo-lab-implement-prerequisites" {
             # A rerun finds nothing to do
             $Again = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Again "LabResources").Status | Should -Be "Satisfied"
+            # The default operator is a local administrator, so rights beyond the layout would only warn; none of the runs may warn about them
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Not -Match "that this script doesn't give"
         }
         It "declines the migration with -WhatIf and changes nothing" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1285,6 +1307,79 @@ Describe "ozo-lab-implement-prerequisites" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights FullControl
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))
+        }
+        It "regression: refuses when the operator has more than Modify in a Builds folder" {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights FullControl
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Build + "'"))
+        }
+        It "regression: refuses an operator who isn't a local administrator and has Modify on a Builds folder itself, with the icacls command (D22)" {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            Edit-SelfRule -Path $Build -Sid $script:OtherSid -Rights Modify
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Build + "' that this script doesn't give. Remove them with: icacls """ + $script:LabPath + """ /remove:g *" + $script:OtherSid + " /T /C Then run this script again"))
+            # The account is this run's operator, so the message doesn't suggest that another account changed the folder
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "another account may have changed"
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $Build }
+        }
+        It "regression: warns, and still uses the folder, when the default operator (a local administrator) has Modify on a Builds folder itself (D22)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            Edit-SelfRule -Path $Build -Sid $script:CurrentSid -Rights Modify
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Satisfied"
+            $Warnings = (Get-OZOTestLogMessage -Level Warning) -join " "
+            $Warnings | Should -Match ([Regex]::Escape("(" + $script:CurrentSid + ") has permissions on '" + $Build + "' that this script doesn't give"))
+            $Warnings | Should -Match ([Regex]::Escape("icacls """ + $script:LabPath + """ /remove:g *" + $script:CurrentSid + " /T /C Then run this script again"))
+        }
+        It "regression: refuses the operator's Modify entry in a Builds folder that also applies to the folder itself, not inherit-only (D22)" {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            # Replace all of the operator's entries on the folder with one Modify entry for the folder and everything in it
+            (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights Modify
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Build + "'"))
+        }
+        It "regression: refuses an inherit-only entry in a Builds folder that gives <Name> more than Modify inside it (D22)" -ForEach @(@{ Name = "the operator"; Key = "Operator" }, @{ Name = "OWNER RIGHTS"; Key = "OwnerRights" }) {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Sid = $script:OtherSid
+            If ($Key -eq "OwnerRights") { $Sid = "S-1-3-4" }
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            # Replace the account's inherit-only entries with one that gives FullControl to everything inside, and nothing on the folder itself
+            $Acl = Get-AclFor $Build
+            ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
+                If ($Rule.IdentityReference.Value -eq $Sid -and [Int32]$Rule.InheritanceFlags -ne 0) { $null = $Acl.RemoveAccessRuleSpecific($Rule) }
+            }
+            $Acl.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), ([System.Security.AccessControl.FileSystemRights]::FullControl), "ContainerInherit,ObjectInherit", "InheritOnly", "Allow"))
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $Sid + ") has permissions on '" + $Build + "'"))
+        }
+        It "regression: refuses an OWNER RIGHTS Modify entry in a Builds folder that also applies to the folder itself (D22)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))

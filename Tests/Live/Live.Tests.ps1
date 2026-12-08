@@ -166,6 +166,11 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "ISO\a.iso")) -band [Int64][System.Security.AccessControl.FileSystemRights]::WriteData) | Should -Be 0
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client\Autounattend.xml")) -band $Modify) | Should -Be $Modify
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client")) -band [Int64][System.Security.AccessControl.FileSystemRights]::Delete) | Should -Be 0
+        # On each Builds folder itself: the inherited read and list, plus exactly create files and folders and write attributes and extended attributes (0x116); Synchronize grants no write
+        ForEach ($Build in @("Builds\Client", "Builds\Server")) {
+            ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band $Read) | Should -Be $Read -Because "$Build itself"
+            ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band (-bnot ($Read -bor [Int64]0x100000))) | Should -Be ([Int64]0x116) -Because "$Build itself"
+        }
         Get-OperatorRight (Join-Path -Path $Path -ChildPath "Mount") | Should -Be 0
         (Get-Acl -LiteralPath (Join-Path -Path $Path -ChildPath "Mount")).AreAccessRulesProtected | Should -BeTrue
         # The folder passes the check for that operator, and a second layout pass finds nothing to change

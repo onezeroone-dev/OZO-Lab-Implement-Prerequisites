@@ -2,6 +2,18 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (D22 built; round finished: green and sound)
+
+- Agents: consultant, Pshelly, Commela, Contesta
+- Pshelly built D22 and filled F1/F2/F4/F6; adapted the test doubles to RSAT ServerManager, newly installed on this host. Commela's docs pass (`-LabPath` help covers D22). 372/372 on four modes.
+- Contesta: green and sound. Killed: F1 (`:1618` FullControl inherit-only), F2 (`:1523` cap raised), F4 (`:1613` Modify on folder), D22 self cap Modify/none, no inherited cap, OWNER RIGHTS old check, operator check old, refusal branch removed, rerun text dropped, admin warning removed, NoPropagateInherit as InheritOnly, reparse walk removed, EA815 (`-ErrorAction Stop` dropped). Survived (low, optional): D6b/D6c (`TestGrant` NoPropagateInherit), SubIsBuild (`:1414`).
+
+## 2026-12-08 (Contesta audit 0x116, D22)
+
+- Agents: consultant, Contesta, PaulBlart, Pshelly
+- New menu Verified by the human. Contesta: 365/365, 0x116 mutants killed, F1-F7 gaps. PaulBlart rated F3 Low and found the operator can junction a Builds folder with 0x116; the human chose refuse (F3) and accepted the junction residual (D22).
+- Pshelly was writing F1/F2/F4/F6 tests and building D22 at handoff.
+
 ## 2026-12-08 (D20 built, D21, real migration)
 
 - Agents: consultant, Pshelly, PaulBlart, Contesta

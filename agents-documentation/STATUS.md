@@ -30,10 +30,11 @@ Mount and let ZA-XPS-8940\aliev …"); unelevated Explorer then browsed
 `Builds\Client`. The corrected hand-fill commands are in
 [KNOWLEDGE.md](KNOWLEDGE.md).
 
-**Tests:** 365/365 on pwsh 7, 5.1 and both with `-NonInteractive`, PSSA 0
-(Pshelly, 2026-12-08). Contesta's audit (2026-12-07, 361 tests): **green and
-sound**; her gaps were filled (File.Move no-overwrite test). The 0x116 tests
-aren't audited yet.
+**Tests:** 372/372 on pwsh 7, 5.1 and both with `-NonInteractive`, PSSA 0.
+**Contesta (2026-12-08): green and sound**, including D22 and the test
+doubles adapted to RSAT ServerManager (now on this host; KNOWLEDGE.md).
+Every D22 mutant killed; `-ErrorAction Stop` at `:815` is pinned by the
+static test `Tests/Unit/Script.Tests.ps1:63-72`.
 
 ## Blocker
 
@@ -41,13 +42,23 @@ None.
 
 ## Next steps
 
-1. **The human reruns `-Customization`** on the existing `C:\ozo-lab`: it
-   should report Changed (adding the 0x116 rights); then File Explorer's
-   New menu in `Builds\Client` should offer file types (Inferred; only a
-   forum source). A second run should be Satisfied.
-2. **Contesta** runs and audits the 0x116 tests; **Commela** reviews the
-   help (`-LabPath` is long), README operator-access table, the F1/F3
-   sentences.
+1. **Done (the human, 2026-12-08):** the `-Customization` rerun added the
+   0x116 rights, and File Explorer's New menu in `Builds\Client` offers
+   file types.
+2. **Done 2026-12-08:** Contesta's audit (F1-F7); the human chose refuse
+   for F3 and accepted PaulBlart's junction residual as Low (D22); Pshelly
+   built D22 and filled F1, F2, F4, F6; Commela's docs pass; Contesta's
+   rerun green and sound. **Optional, low (Pshelly):** (a) NoPropagateInherit
+   in `TestGrant` (`:1546-1552`) is untested: two tests, non-admin operator,
+   NoPropagateInherit variants of the inherit-only Modify entry (expect
+   Changed) and the 0x116 entry (expect Satisfied, no `Set-Acl`); (b) the
+   rule that any explicit entry on an item *inside* Builds is extra isn't
+   pinned (security impact nil; the human decides whether to add it);
+   (c) wording: the comment at `Tests/Unit/Prerequisites.Tests.ps1:1191`
+   reads backwards. **Optional (Commela):** add the 5.1 `-NonInteractive`
+   command to README "Running the tests"; a comment pass on
+   `SaveOperatorCopy`'s inner `If`s (`:2295-2307`). Contesta asks that
+   mutant IDs be recorded in LOG.md with each audit.
 3. **The elevated Live run** (`Tests\Live`; the human): ownership at
    creation, `Set-Acl` propagation to existing children,
    `icacls /remove:g … /T`. If `:72` passes, Pshelly drops `CurrentUserSid`

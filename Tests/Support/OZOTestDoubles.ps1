@@ -56,10 +56,10 @@ ForEach ($CommandName in $script:OZOTestStubParameters.Keys) {
     }
 }
 
-# Set the commands that change the host or reach the network, and the parameter types each mock must remove so fake objects bind
+# Set the commands that change the host or reach the network, and the parameter types each mock must remove so fake objects bind; with RSAT's ServerManager installed, Windows PowerShell 5.1 turns Install-WindowsFeature's -Name string into a Feature object, so the mock's filters wouldn't match "Hyper-V"
 $script:OZOTestGuardedCommands = [Ordered]@{
     "Enable-WindowsOptionalFeature" = @()
-    "Install-WindowsFeature"        = @()
+    "Install-WindowsFeature"        = @("Name")
     "Add-LocalGroupMember"          = @("Group", "Member")
     "Get-LocalGroupMember"          = @("Group")
     "New-VMSwitch"                  = @()

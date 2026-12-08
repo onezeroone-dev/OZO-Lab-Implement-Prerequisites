@@ -61,11 +61,11 @@
     .PARAMETER WinAdkFileUri
     Specifies the URI of the Windows ADK installer. Customization only. The default is the Windows ADK 10.1.26100 link from Microsoft Learn, "https://go.microsoft.com/fwlink/?linkid=2289980". The script runs the installer only if it has a valid Authenticode signature from Microsoft Corporation and its product name is "Windows Assessment and Deployment Kit".
     .PARAMETER WinAdkPath
-    Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path; the script refuses a path inside a junction or symbolic link, and only warns.
+    Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it, apart from Builds\Client and Builds\Server: there, the operator (the account added to the Hyper-V Administrators group) can edit the answer files and build scripts, and create files and folders, including with File Explorer's New menu, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If another account has permissions the script doesn't give, the script stops and shows the icacls command that removes them; for a local administrator's account, it only warns, because a local administrator can change the folder anyway. If only the empty Mount folder is missing (Git doesn't keep empty folders, so a copy made from the repository lacks it), the script creates it, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Client and Builds\Server, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, Builds\Client and Builds\Server included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
-    Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path; the script refuses a path inside a junction or symbolic link, and only warns.
+    Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabReleaseUri
     Specifies the GitHub API URI of the OZO Lab release to download. Customization only. The alias is OZOADLabZipUri. The default is the release that this version of the script was tested with.
     .PARAMETER LabReleaseCommit
@@ -107,7 +107,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read it and edit Builds\Client and Builds\Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Client and Builds\Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -1376,6 +1376,7 @@ Class OZOLabPrerequisites {
                 # Folder inherits; return the refusal
                 return ($Refusing + "it inherits permissions from the folder above it, so accounts other than Administrators and SYSTEM may be able to change it." + $Remove)
             }
+            # Load-bearing (D22): the operator can turn Builds\Client or Builds\Server, or anything in them, into a junction, and this walk is what refuses it before any elevated write; keep it before every change to the folder
             # Find the first junction or symbolic link in the folder from the listing's attributes, and keep every other item to check its permissions; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
             [System.Collections.Generic.List[String]] $Items = @()
             $Link = Get-ChildItem -LiteralPath $LabPath -Force -ErrorAction Stop | ForEach-Object {
@@ -1422,13 +1423,13 @@ Class OZOLabPrerequisites {
                         # Administrators or SYSTEM; go to the next entry
                         continue
                     }
-                    # Determine if the entry is the OWNER RIGHTS limit in a Builds folder
-                    If ($IsBuild -eq $true -And $Sid -eq "S-1-3-4" -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ModifyRights) -eq $true) {
+                    # Determine if the entry is the OWNER RIGHTS limit in a Builds folder, checked like the operator's: on the folder itself and inside it
+                    If ($IsBuild -eq $true -And $Sid -eq "S-1-3-4" -And [OZOLabPrerequisites]::TestBuildRuleWithin($Rule,$Mask) -eq $true) {
                         # OWNER RIGHTS limit; go to the next entry
                         continue
                     }
-                    # Determine if the entry is an operator's: a single user account, as -Member accepts, with read and list on the lab folder, or at most Modify in a Builds folder; a group such as Authenticated Users is never an operator
-                    If ([String]::IsNullOrEmpty([OZOLabPrerequisites]::TestAllowedSid($Sid,$Sid)) -eq $true -And (($IsRoot -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ReadRights) -eq $true) -Or ($IsBuild -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ModifyRights) -eq $true))) {
+                    # Determine if the entry is an operator's: a single user account, as -Member accepts, with read and list on the lab folder, or, in a Builds folder, at most read, list and CreateRights on the folder itself and Modify inside it (D22); a group such as Authenticated Users is never an operator
+                    If ([String]::IsNullOrEmpty([OZOLabPrerequisites]::TestAllowedSid($Sid,$Sid)) -eq $true -And (($IsRoot -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ReadRights) -eq $true) -Or ($IsBuild -eq $true -And [OZOLabPrerequisites]::TestBuildRuleWithin($Rule,$Mask) -eq $true))) {
                         # Operator's entry; keep the SID once
                         If ($Operators -notcontains $Sid) { $Operators.Add($Sid) }
                         continue
@@ -1451,10 +1452,17 @@ Class OZOLabPrerequisites {
                 # Set the account's name and the command that removes its permissions
                 [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
                 [String] $Removal = [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid)
+                # Set what follows the removal command: icacls removes all of the account's permissions, and when it is this run's operator, the next run gives back the ones the layout needs
+                [String] $AfterRemoval = ""
+                If ($Sid -eq $this.TargetSid) { $AfterRemoval = " Then run this script again, which gives " + $Name + " the access it needs." }
                 # Determine if the account is a local administrator, who could change the folder anyway
                 If ($this.TestLocalAdministrator($Sid) -eq $true) {
                     # Local administrator; warn and keep the folder
-                    $this.ozoLogger.Write(($Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give. " + $Name + " is a local administrator, so the folder is still used; to remove them, run: " + $Removal),"Warning")
+                    $this.ozoLogger.Write(($Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give. " + $Name + " is a local administrator, so the folder is still used; to remove them, run: " + $Removal + $AfterRemoval),"Warning")
+                # ElseIf determine if the account is this run's operator, whose own permissions are too broad
+                } ElseIf ($Sid -eq $this.TargetSid) {
+                    # Account is this run's operator; return the refusal with the command that removes its permissions and the rerun that restores them
+                    return ($Refusing + $Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give. Remove them with: " + $Removal + $AfterRemoval)
                 } Else {
                     # Another account; return the refusal with the command that removes its permissions
                     return ($Refusing + $Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give, so another account may have changed what's in it. Remove them with: " + $Removal + " Then check the files in Builds, and run this script again.")
@@ -1483,7 +1491,7 @@ Class OZOLabPrerequisites {
         return ("icacls " + [Char]34 + $LabPath + [Char]34 + " /remove:g *" + $Sid + " /T /C")
     }
     # PROPERTIES and METHODS for the operator layout (D20)
-    # Read and list, as ReadAndExecute plus Synchronize; Modify plus Synchronize; and, on each Builds folder itself, create files and folders plus write its attributes and extended attributes (WriteData, AppendData, WriteExtendedAttributes, WriteAttributes: 0x116). With read and list, that adds up to FILE_GENERIC_WRITE, which File Explorer's New menu needs to offer file types (found on the real host, 2026-12-07); never DELETE, DeleteSubdirectoriesAndFiles, WRITE_DAC or WRITE_OWNER, so the folder can't be swapped or opened up
+    # Read and list, as ReadAndExecute plus Synchronize; Modify plus Synchronize; and, on each Builds folder itself, create files and folders plus write its attributes and extended attributes (WriteData, AppendData, WriteExtendedAttributes, WriteAttributes: 0x116). With read and list, that adds up to FILE_GENERIC_WRITE, which File Explorer's New menu needs to offer file types (found on the real host, 2026-12-07); never DELETE, DeleteSubdirectoriesAndFiles, WRITE_DAC or WRITE_OWNER, so the operator can't delete or replace the two folders or open up their permissions. The operator can still empty a Builds folder and turn it into a junction in place (WriteData or WriteAttributes is enough); the reparse-point walk in TestLabAcl, and Customize-ISOs' own checks, refuse that before any elevated write (D22)
     static [Int64] $ReadRights = 1179817
     static [Int64] $ModifyRights = 1245631
     static [Int64] $CreateRights = 278
@@ -1503,6 +1511,21 @@ Class OZOLabPrerequisites {
     static [Boolean] TestRightsWithin([Int64]$Mask,[Int64]$Allowed) {
         # Return true when the mask grants nothing beyond the allowed rights
         return (($Mask -band (-bnot $Allowed)) -eq 0)
+    }
+    # METHODS: TestBuildRuleWithin static method
+    static [Boolean] TestBuildRuleWithin([Object]$Rule,[Int64]$Mask) {
+        # Determine if the entry applies to the Builds folder itself (not InheritOnly) and grants more there than read, list and CreateRights
+        If (([Int32]$Rule.PropagationFlags -band 2) -eq 0 -And [OZOLabPrerequisites]::TestRightsWithin($Mask,([OZOLabPrerequisites]::CreateRights -bor [OZOLabPrerequisites]::ReadRights)) -eq $false) {
+            # Entry grants too much on the folder itself; return false
+            return $false
+        }
+        # Determine if the entry is inherited by files or folders inside (ObjectInherit or ContainerInherit) and grants more there than Modify
+        If (([Int32]$Rule.InheritanceFlags -band 3) -ne 0 -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ModifyRights) -eq $false) {
+            # Entry grants too much inside; return false
+            return $false
+        }
+        # Entry is within the layout on the folder and inside it; return true
+        return $true
     }
     # METHODS: GetExplicitAllowRules static method
     static [Object[]] GetExplicitAllowRules([Object]$Acl) {
@@ -1584,7 +1607,7 @@ Class OZOLabPrerequisites {
             [String] $BuildPath = Join-Path -Path $Path -ChildPath $Build
             $Acl = Get-Acl -LiteralPath $BuildPath -ErrorAction Stop
             [Boolean] $Missing = $false
-            # Determine if the operator can't create files and folders in the folder itself, and write its attributes, as File Explorer's New menu needs; no DELETE, so the folder can't be swapped for a junction
+            # Determine if the operator can't create files and folders in the folder itself, and write its attributes, as File Explorer's New menu needs; no DELETE, so the folder can't be deleted or replaced (turning it into a junction in place is still possible, and is refused by the reparse-point walk in TestLabAcl; D22)
             If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::CreateRights,$true,$false) -eq $false) {
                 $Missing = $true
                 $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::CreateRights,"None","None"))
