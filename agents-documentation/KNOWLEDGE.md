@@ -178,3 +178,10 @@ to scan for control characters after a scripted edit is in the global
   # Check: should list BUILTIN\Administrators:(I)(F) and NT AUTHORITY\SYSTEM:(I)(F)
   icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"
   ```
+
+## Operator access (D20, built 2026-12-07 in worktree `operator-access`)
+
+- **Test doubles:** the fake `Set-Acl` now records each access list in `OZOTestState.Acls` (keyed by path, with the staging `.xxxxxxxx.partial` segment stripped, because `Directory.Move` keeps ACLs) and the fake `Get-Acl` returns it, so reruns see the migrated layout. Tests that set `.Acl` after a first run must `.Acls.Clear()` first. Downloads go through `Save-OZOLabDownload`, which the doubles mock instead of `Invoke-WebRequest`. **Verified** (suite).
+- **Propagation of the operator ACEs to existing children** relies on `Set-Acl` (SetNamedSecurityInfo) propagating inheritable ACEs. **Inferred**; the new Live test (`gives the operator its access on a real tree`) checks it elevated. Not run yet.
+- `icacls /remove:g *<SID> /T /C` removing grants on children too: **Inferred** from icacls docs, not tried.
+- The new suites were run against `HEAD`'s script: 89 of 344 fail (most because the old `Invoke-WebRequest` hits the fail-closed mock), so each D20 test fails on the old code, though not every one for its own reason. **Verified** 2026-12-07.

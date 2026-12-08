@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-07|1.0.0|Changed: the operator (the account added to the Hyper-V Administrators group) can read the lab folder and edit `Builds\Client` and `Builds\Server` without elevating; `Mount` stays administrators-only. An existing administrators-only folder gets this access added. A folder set up for another operator, or with permissions for another account, is refused with the `icacls` command that removes them; a local administrator's extra permissions only cause a warning.|
+|2026-Dec-07|1.0.0|Added: downloads show a progress bar, except under `-NonInteractive`. Downloads no longer use `Invoke-WebRequest`.|
+|2026-Dec-07|1.0.0|Fixed: when the lab folder is refused, the evaluation ISO step says so, instead of saying the release must be extracted first.|
 |2026-Dec-05|1.0.0|Initial release. Replaces `ozo-ad-lab-implement-customization-prerequisites` and `ozo-ad-lab-implement-installation-prerequisites`, as the `-Customization` and `-Installation` modes of one script. See the README's "Upgrading from the earlier scripts" section for the parameter changes.|
 |2026-Dec-05|1.0.0|Security: an existing lab folder is refused if other accounts can change it, if it isn't owned by Administrators or SYSTEM, or if it is or holds a junction or symbolic link (the `Mount` folder is checked but not searched). The script never changes an existing folder's permissions.|
 |2026-Dec-05|1.0.0|Security: the staging and temporary folders are created with their administrators-only permissions already set, and the release is moved into place only if the lab folder still doesn't exist.|

@@ -52,7 +52,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "never calls a customization command in installation mode" {
             $null = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
-            ForEach ($Command in @("Invoke-WebRequest", "Invoke-RestMethod", "Start-Process", "Expand-Archive", "Get-AuthenticodeSignature")) {
+            ForEach ($Command in @("Save-OZOLabDownload", "Invoke-RestMethod", "Start-Process", "Expand-Archive", "Get-AuthenticodeSignature")) {
                 Should -Invoke -CommandName $Command -Times 0 -Exactly
             }
         }
@@ -79,7 +79,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Second.ExitCode | Should -Be 0
             @($Second.Results | Where-Object { $_.Status -ne "Satisfied" }).Count | Should -Be 0
             # One ADK installer, one release archive and two ISOs
-            Should -Invoke -CommandName Invoke-WebRequest -Times 4 -Exactly
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
         }
     }
@@ -324,7 +324,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).Nats.Clear()
             $Run = Invoke-Run -Parameters $script:Parameters
             # One ADK installer, one release archive and two ISOs
-            Should -Invoke -CommandName Invoke-WebRequest -Times 4 -Exactly
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
             ForEach ($Command in @("New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Get-VMSwitch")) {
                 Should -Invoke -CommandName $Command -Times 0 -Exactly
@@ -622,13 +622,13 @@ Describe "ozo-lab-implement-prerequisites" {
             ForEach ($Tool in @($script:Parameters.OscdimgExePath, $script:Parameters.SimExePath)) { $null = New-Item -ItemType File -Path $Tool -Force }
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" }
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly
         }
         It "downloads into a new admin-only temporary folder, verifies, installs the Deployment Tools and removes the folder" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
             $Created = @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -like ((Get-OZOTestState).Temp + "\ozo-lab-*") })
             $Created.Count | Should -Be 1
             $Created[0].AdminOnly | Should -BeTrue
@@ -685,7 +685,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
             Should -Invoke -CommandName Get-AuthenticodeSignature -Times 1 -Exactly -ParameterFilter { "$LiteralPath" -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe") }
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe") }
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -eq $script:Parameters.WinAdkPath }
@@ -729,8 +729,8 @@ Describe "ozo-lab-implement-prerequisites" {
             $Created.Count | Should -Be 1
             $Created[0].AdminOnly | Should -BeTrue
             $Created[0].Owner | Should -Be "S-1-5-32-544"
-            # Only once, when Administrators becomes the owner of everything in it; the old script also restricted it with Set-Acl after creating it
-            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
+            # Twice: when Administrators becomes the owner of everything in it, and when the operator's read access is added (D20); the old script also restricted it with Set-Acl after creating it
+            Should -Invoke -CommandName Set-Acl -Times 2 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
         }
         It "makes Administrators the owner of every item it copied, before moving the release into place (PaulBlart L2)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -748,14 +748,13 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: refuses a folder other accounts can change that holds an item another account owns, and changes nothing" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
-            (Get-OZOTestState).Acl = $Loose
+            (Get-OZOTestState).Acls.Clear()
+            (Get-OZOTestState).Acl = (New-OZOTestLooseAcl)
             $Planted = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab"
             (Get-OZOTestState).Owners[$Planted] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
-            (Get-Step $Run "LabResources").Message | Should -Match "accounts other than Administrators and SYSTEM can change it"
+            (Get-Step $Run "LabResources").Message | Should -Match "\(S-1-5-11\) has permissions on"
             Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
         }
         It "trusts a folder owned by Administrators with an admin-only ACL without walking it, because only administrators can have created anything inside" {
@@ -773,13 +772,12 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: refuses an existing complete folder that other users can change, even when Administrators own every item, and doesn't tighten it (PaulBlart step 4 B)" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
-            (Get-OZOTestState).Acl = $Loose
+            (Get-OZOTestState).Acls.Clear()
+            (Get-OZOTestState).Acl = (New-OZOTestLooseAcl)
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
-            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Refusing to use '" + $script:LabPath + "': accounts other than Administrators and SYSTEM can change it"))
-            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Remove '" + $script:LabPath + "' and run this script again."))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Refusing to use '" + $script:LabPath + "': NT AUTHORITY\Authenticated Users (S-1-5-11) has permissions on"))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("icacls """ + $script:LabPath + """ /remove:g *S-1-5-11 /T /C"))
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
             $Run.ExitCode | Should -Be 1
@@ -831,7 +829,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: fails, and doesn't move the release inside it, when the lab folder appears during the download (PaulBlart step 4 A)" {
             # The fake download also creates the lab folder, as another account could while the release downloads
-            Mock -CommandName Invoke-WebRequest -MockWith {
+            Mock -CommandName Save-OZOLabDownload -MockWith {
                 Set-Content -LiteralPath $OutFile -Value $Uri -NoNewline -Encoding Ascii
                 If ([String]$Uri -eq "https://zip.invalid/zipball") {
                     $null = New-Item -ItemType Directory -Path $script:LabPath
@@ -861,13 +859,13 @@ Describe "ozo-lab-implement-prerequisites" {
             Remove-Item -LiteralPath $Mount
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            (Get-Step $Run "LabResources").Message | Should -Match "created Mount"
+            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(create Mount"
             Test-Path -LiteralPath $Mount -PathType Container | Should -BeTrue
             $Created = @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -eq $Mount })
             $Created.Count | Should -Be 1
             $Created[0].AdminOnly | Should -BeTrue
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" }
-            # The existing folder's own permissions are never changed, and nothing is downloaded again
+            # The operator layout from the first run is already there, so the folder's own permissions aren't changed again, and nothing is downloaded again
             Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
             Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly
             (Get-Step $Run "EvaluationISOs").Status | Should -Not -Be "Skipped"
@@ -877,12 +875,11 @@ Describe "ozo-lab-implement-prerequisites" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
             Remove-Item -LiteralPath $Mount
-            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
-            (Get-OZOTestState).Acl = $Loose
+            (Get-OZOTestState).Acls.Clear()
+            (Get-OZOTestState).Acl = (New-OZOTestLooseAcl)
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
-            (Get-Step $Run "LabResources").Message | Should -Match "accounts other than Administrators and SYSTEM can change it"
+            (Get-Step $Run "LabResources").Message | Should -Match "\(S-1-5-11\) has permissions on"
             Test-Path -LiteralPath $Mount | Should -BeFalse
         }
         It "declines to create a missing Mount with -WhatIf (D19)" {
@@ -892,7 +889,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters.WhatIf = $true
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Declined"
-            (Get-Step $Run "LabResources").Message | Should -Match "would create Mount"
+            (Get-Step $Run "LabResources").Message | Should -Match "would update it \(create Mount"
             Test-Path -LiteralPath $Mount | Should -BeFalse
         }
         It "still fails, and creates no Mount, when another item is missing as well (D19)" {
@@ -959,7 +956,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters.LabZipPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-lab.zip"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $OutFile -like ($script:Parameters.LabZipPath + "*") }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $OutFile -like ($script:Parameters.LabZipPath + "*") }
             Should -Invoke -CommandName Expand-Archive -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ((Get-OZOTestState).Temp + "\ozo-lab-*\ozo-lab.zip") }
             Should -Invoke -CommandName Expand-Archive -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:Parameters.LabZipPath }
             Get-Content -LiteralPath $script:Parameters.LabZipPath -Raw | Should -Be "https://zip.invalid/zipball"
@@ -989,7 +986,251 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             Test-Path -LiteralPath $script:LabPath | Should -BeFalse
             Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
-            Should -Invoke -CommandName Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly
+        }
+    }
+
+    Describe "Operator access to the lab folder (D20)" {
+        BeforeAll {
+            # Use the built-in Administrator account (RID 500) as the other account, as the -Member tests do; it isn't in the fake Administrators group
+            $Current = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $script:CurrentSid = $Current.User.Value
+            $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-500")
+            If ($script:OtherSid -eq $script:CurrentSid) { $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-503") }
+            # Get-AclFor function; returns the access list the fake Set-Acl recorded for a path
+            Function Get-AclFor {
+                Param ([String]$Path)
+                (Get-OZOTestState).Acls[$Path]
+            }
+            # Get-Grant function; adds up a SID's explicit Allow rights on an ACL for the item itself, files inside and folders inside, independently of the script
+            Function Get-Grant {
+                Param ($Acl, [String]$Sid)
+                $Grant = [PSCustomObject]@{ Self = [Int64]0; Files = [Int64]0; Folders = [Int64]0 }
+                ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
+                    If ($Rule.IdentityReference.Value -ne $Sid -or "$($Rule.AccessControlType)" -ne "Allow") { continue }
+                    [Int64] $Mask = [Int32]$Rule.FileSystemRights
+                    If (($Rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -eq 0) { $Grant.Self = $Grant.Self -bor $Mask }
+                    If (($Rule.InheritanceFlags -band [System.Security.AccessControl.InheritanceFlags]::ObjectInherit) -ne 0) { $Grant.Files = $Grant.Files -bor $Mask }
+                    If (($Rule.InheritanceFlags -band [System.Security.AccessControl.InheritanceFlags]::ContainerInherit) -ne 0) { $Grant.Folders = $Grant.Folders -bor $Mask }
+                }
+                $Grant
+            }
+            # Rights, from the FileSystemRights enumeration
+            $script:Read = [Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute
+            $script:Modify = [Int64][System.Security.AccessControl.FileSystemRights]::Modify
+            $script:Delete = [Int64][System.Security.AccessControl.FileSystemRights]::Delete
+            $script:Create = [Int64]([System.Security.AccessControl.FileSystemRights]::CreateFiles -bor [System.Security.AccessControl.FileSystemRights]::CreateDirectories)
+        }
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+            $script:LabPath = $script:Parameters.LabPath
+        }
+        It "regression: gives the operator read and list on a new lab folder, before it is moved into place" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") -and $null -ne $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
+            $Grant = Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid
+            ($Grant.Self -band $script:Read) | Should -Be $script:Read
+            ($Grant.Files -band $script:Read) | Should -Be $script:Read
+            ($Grant.Folders -band $script:Read) | Should -Be $script:Read
+            # Read and list only: nothing beyond ReadAndExecute and Synchronize
+            ($Grant.Self -bor $Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Read -bor 1048576)) | Should -Be 0
+            (Get-AclFor $script:LabPath).AreAccessRulesProtected | Should -BeTrue
+        }
+        It "regression: lets the operator create in Builds\<_> and modify what's inside, without DELETE on the folder itself, and limits OWNER RIGHTS to Modify" -ForEach @("Client", "Server") {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\" + $_) -and $null -eq $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
+            $Acl = Get-AclFor (Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_))
+            $Grant = Get-Grant -Acl $Acl -Sid $script:CurrentSid
+            ($Grant.Self -band $script:Create) | Should -Be $script:Create
+            ($Grant.Self -band $script:Delete) | Should -Be 0
+            ($Grant.Files -band $script:Modify) | Should -Be $script:Modify
+            ($Grant.Folders -band $script:Modify) | Should -Be $script:Modify
+            $Owner = Get-Grant -Acl $Acl -Sid "S-1-3-4"
+            $Owner.Self | Should -Be 0
+            ($Owner.Files -band $script:Modify) | Should -Be $script:Modify
+            ($Owner.Files -bor $Owner.Folders) -band (-bnot ($script:Modify -bor 1048576)) | Should -Be 0
+        }
+        It "regression: creates Mount admin-only in the staging folder, and gives the operator nothing in ISO or WIM" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Created = @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -like ($script:LabPath + ".*.partial\Mount") })
+            $Created.Count | Should -Be 1
+            $Created[0].AdminOnly | Should -BeTrue
+            ForEach ($Item in @("ISO", "WIM", "WIM\Windows Client", "Mount")) {
+                Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\" + $Item) -and $null -eq $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
+            }
+        }
+        It "regression: gives the access to the account the desktop is signed in as when that account is chosen, not to the elevated account" {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:OtherSid).Self | Should -Not -Be 0
+            (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Be 0
+            (Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Client")) -Sid $script:OtherSid).Files | Should -Not -Be 0
+        }
+        It "regression: migrates an existing strictly admin-only folder after checking it, and keeps its files" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls.Clear()
+            $Kept = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab\edited.xml"
+            Set-Content -LiteralPath $Kept -Value "operator's edit"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(let .+ read the lab folder; let .+ edit Builds\\Client; let .+ edit Builds\\Server\)"
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
+            (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Not -Be 0
+            Get-Content -LiteralPath $Kept -Raw | Should -Match "operator's edit"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly
+            # A rerun finds nothing to do
+            $Again = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Again "LabResources").Status | Should -Be "Satisfied"
+        }
+        It "declines the migration with -WhatIf and changes nothing" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls.Clear()
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Declined"
+            (Get-Step $Run "LabResources").Message | Should -Match "would update it \(let "
+            (Get-OZOTestState).Acls.ContainsKey($script:LabPath) | Should -BeFalse
+        }
+        It "regression: makes an inherited Mount admin-only when it migrates a folder" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls.Clear()
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            (Get-OZOTestState).Acls[$Mount] = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Step $Run "LabResources").Message | Should -Match "make Mount admin-only"
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount -and $AclObject.AreAccessRulesProtected -eq $true -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" }
+        }
+        It "fails, and doesn't change Mount, when an inherited Mount isn't empty" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls.Clear()
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            (Get-OZOTestState).Acls[$Mount] = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $Mount -ChildPath "microsoft-windows-client-evaluation")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "Mount' isn't empty"
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
+        }
+        It "regression: refuses a rerun for a different operator, naming both accounts, and changes nothing" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Before = (Get-AclFor $script:LabPath).GetSecurityDescriptorSddlForm("Access")
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:CurrentSid + "), but this run's account is"))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + "); the lab folder has one operator"))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("icacls """ + $script:LabPath + """ /remove:g *" + $script:CurrentSid + " /T /C"))
+            (Get-AclFor $script:LabPath).GetSecurityDescriptorSddlForm("Access") | Should -Be $Before
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "fix the problem the LabResources step reports"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "regression: refuses an extra permission for an account that isn't a local administrator, with the icacls command, and changes nothing" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Item = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab"
+            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid "S-1-5-32-545"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-5-32-545) has permissions on '" + $Item + "' that this script doesn't give"))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Remove them with: icacls """ + $script:LabPath + """ /remove:g *S-1-5-32-545 /T /C"))
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "Remove '"
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $Item }
+        }
+        It "accepts an extra permission for a local administrator, with a warning and the icacls command" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $AdminSid = "S-1-5-21-1111111111-2222222222-3333333333-1500"
+            (Get-OZOTestState).AdminMembers.Add([PSCustomObject]@{ Name = "Admin2"; SID = $AdminSid; ObjectClass = "User" })
+            $Item = Join-Path -Path $script:LabPath -ChildPath "ISO"
+            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid $AdminSid
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Satisfied"
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape("(" + $AdminSid + ") has permissions on '" + $Item + "' that this script doesn't give"))
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match ([Regex]::Escape("icacls """ + $script:LabPath + """ /remove:g *" + $AdminSid + " /T /C"))
+        }
+        It "regression: refuses when the operator has more than read and list on the lab folder itself" {
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls[$script:LabPath] = New-OZOTestLooseAcl -Sid $script:OtherSid
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $script:LabPath + "'"))
+        }
+        It "regression: refuses OWNER RIGHTS with more than Modify in a Builds folder" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights FullControl
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))
+        }
+        It "regression: refuses the operator's Modify anywhere but Builds\Client and Builds\Server" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Item = Join-Path -Path $script:LabPath -ChildPath "WIM\Windows Client"
+            (Get-OZOTestState).DesktopSid = $script:OtherSid
+            (Get-OZOTestState).YesNo = "y"
+            (Get-OZOTestState).GroupMembers.Clear()
+            (Get-OZOTestState).Acls.Clear()
+            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid $script:OtherSid
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Item + "'"))
+        }
+        It "regression: refuses a lab folder that inherits permissions from the folder above it" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls[$script:LabPath] = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "it inherits permissions from the folder above it"
+        }
+        It "regression: refuses a junction in Builds\Client that the operator could have made" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab\link"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
+            [System.IO.Directory]::Delete($Link)
+        }
+        It "regression: says why the evaluation ISOs were skipped when the lab folder was refused" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Owners[$script:LabPath] = $script:CurrentSid
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "fix the problem the LabResources step reports"
+            (Get-Step $Run "EvaluationISOs").Message | Should -Not -Match "must be extracted first"
+        }
+        It "still says the release must be extracted first when its download was declined" {
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "EvaluationISOs").Message | Should -Match "must be extracted first"
+        }
+    }
+
+    Describe "Download progress" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+        }
+        It "regression: asks for a progress bar on every download in an interactive session" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly -ParameterFilter { $ShowProgress -eq $true -and -not [String]::IsNullOrEmpty($Activity) }
+        }
+        It "regression: never asks for a progress bar under -NonInteractive" {
+            (Get-OZOTestState).CommandLineArgs = [String[]]@("pwsh.dll", "-NonInteractive", "-File", "script.ps1")
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly -ParameterFilter { $ShowProgress -eq $false }
+        }
+        It "doesn't log the progress" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            ((Get-OZOTestLogMessage) -join " ") | Should -Not -Match " MB"
         }
     }
 
@@ -1009,7 +1250,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).Acl = (New-OZOTestAdminOnlyAcl)
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/client" }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/client" }
         }
         It "regression: deletes a download whose hash doesn't match and leaves no partial file" {
             $script:Parameters.EvaluationISOs["server-evaluation.iso"].Sha256 = ("0" * 64)
@@ -1037,13 +1278,13 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Message | Should -Match "server-evaluation\.iso: the existing file has the SHA-256 hash"
             Get-Content -LiteralPath $Existing -Raw | Should -Be "tampered"
             # Only the first run downloaded it; the second neither downloaded nor deleted it
-            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
         }
         It "accepts an ISO already there that matches its pinned hash, without downloading it" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
         }
         It "regression: fails the step, and still writes the summary, when an ISO already there can't be read (Commela)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1316,6 +1557,84 @@ Describe "OZOLabPrerequisites static methods" {
             $Extra = $script:Class::NewAdminOnlySecurity()
             $Extra.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "ReadAndExecute", "Allow"))
             $script:Class::TestAdminOnlyAcl($Extra) | Should -BeFalse
+        }
+    }
+    Describe "Operator layout rights (D20)" {
+        BeforeAll {
+            $script:Sid = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+            # New-Rule function; builds an Allow entry
+            Function New-Rule {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it builds an object in memory only.')]
+                Param ([String]$Sid, $Rights, [String]$Inheritance = "None", [String]$Propagation = "None")
+                # Convert numbers with Enum.ToObject, which accepts the generic bits that a cast refuses
+                If ($Rights -is [String]) { $Value = [System.Security.AccessControl.FileSystemRights]$Rights } Else { $Value = [Enum]::ToObject([System.Security.AccessControl.FileSystemRights], $Rights) }
+                New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), $Value, $Inheritance, $Propagation, "Allow"
+            }
+        }
+        It "maps generic rights, which icacls writes on inherit-only entries, to file rights" {
+            # Build the entries from SDDL, as Windows stores them, because the FileSystemAccessRule constructor refuses generic bits: GENERIC_READ and GENERIC_EXECUTE (icacls (OI)(CI)(IO)(RX)) and GENERIC_ALL
+            $Acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Acl.SetSecurityDescriptorSddlForm(("D:P(A;OICIIO;GRGX;;;" + $script:Sid + ")(A;OICIIO;GA;;;S-1-5-32-545)"), [System.Security.AccessControl.AccessControlSections]::Access)
+            $Rules = @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))
+            $Rules.Count | Should -Be 2
+            $Mask = $script:Class::GetRightsMask(($Rules | Where-Object { $_.IdentityReference.Value -eq $script:Sid }))
+            $script:Class::TestRightsWithin($Mask, $script:Class::ReadRights) | Should -BeTrue
+            ($Mask -band [Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute) | Should -Be ([Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute)
+            # GENERIC_ALL is more than Modify
+            $All = $script:Class::GetRightsMask(($Rules | Where-Object { $_.IdentityReference.Value -eq "S-1-5-32-545" }))
+            $script:Class::TestRightsWithin($All, $script:Class::ModifyRights) | Should -BeFalse
+        }
+        It "treats Modify as within Modify, and FullControl or Delete as beyond read and list" {
+            $script:Class::TestRightsWithin($script:Class::GetRightsMask((New-Rule -Sid $script:Sid -Rights "Modify")), $script:Class::ModifyRights) | Should -BeTrue
+            $script:Class::TestRightsWithin($script:Class::GetRightsMask((New-Rule -Sid $script:Sid -Rights "FullControl")), $script:Class::ModifyRights) | Should -BeFalse
+            $script:Class::TestRightsWithin($script:Class::GetRightsMask((New-Rule -Sid $script:Sid -Rights "Delete")), $script:Class::ReadRights) | Should -BeFalse
+        }
+        It "finds a grant whatever form .NET gives the entries, and no grant that only reaches the folder itself" {
+            $Acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Acl.AddAccessRule((New-Rule -Sid $script:Sid -Rights $script:Class::CreateRights))
+            $Acl.AddAccessRule((New-Rule -Sid $script:Sid -Rights $script:Class::ModifyRights -Inheritance "ContainerInherit,ObjectInherit" -Propagation "InheritOnly"))
+            $script:Class::TestGrant($Acl, $script:Sid, $script:Class::CreateRights, $true, $false) | Should -BeTrue
+            $script:Class::TestGrant($Acl, $script:Sid, $script:Class::ModifyRights, $false, $true) | Should -BeTrue
+            # Modify doesn't reach the folder itself, so the operator can't delete it
+            $script:Class::TestGrant($Acl, $script:Sid, $script:Class::ModifyRights, $true, $false) | Should -BeFalse
+            $script:Class::TestGrant($Acl, "S-1-3-4", $script:Class::ModifyRights, $false, $true) | Should -BeFalse
+        }
+        It "builds the icacls removal command with a * before the SID" {
+            $script:Class::GetIcaclsRemoval("C:\ozo-lab", $script:Sid) | Should -Be ('icacls "C:\ozo-lab" /remove:g *' + $script:Sid + ' /T /C')
+        }
+    }
+    Describe "Copy-OZOLabStream" {
+        BeforeAll {
+            # Load the function from the script into this scope, so Write-Progress can be mocked for it
+            $Definition = & {
+                . $script:ScriptUnderTest -Installation
+                ${function:Copy-OZOLabStream}
+            }
+            $null = New-Item -Path Function:\script:Copy-OZOLabStream -Value $Definition -Force
+        }
+        BeforeEach {
+            Mock -CommandName Write-Progress -MockWith { }
+            $script:Bytes = New-Object -TypeName Byte[] -ArgumentList (3MB + 17)
+            (New-Object -TypeName System.Random -ArgumentList 7).NextBytes($script:Bytes)
+        }
+        It "copies every byte and returns the count" {
+            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
+            $Out = New-Object -TypeName System.IO.MemoryStream
+            $Count = Copy-OZOLabStream -InputStream $In -OutputStream $Out -Length $script:Bytes.Length -Activity "Downloading x" -ShowProgress
+            $Count | Should -Be $script:Bytes.Length
+            [Convert]::ToBase64String($Out.ToArray()) | Should -Be ([Convert]::ToBase64String($script:Bytes))
+        }
+        It "regression: shows a throttled progress bar and completes it" {
+            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
+            $null = Copy-OZOLabStream -InputStream $In -OutputStream (New-Object -TypeName System.IO.MemoryStream) -Length $script:Bytes.Length -Activity "Downloading x" -ShowProgress
+            Should -Invoke -CommandName Write-Progress -Times 1 -Exactly -ParameterFilter { $Completed -eq $true -and $Activity -eq "Downloading x" }
+            # Four blocks in well under half a second: one update, not four
+            Should -Invoke -CommandName Write-Progress -Times 1 -Exactly -ParameterFilter { $Completed -ne $true -and $PercentComplete -ge 0 }
+        }
+        It "writes no progress at all without -ShowProgress" {
+            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
+            $null = Copy-OZOLabStream -InputStream $In -OutputStream (New-Object -TypeName System.IO.MemoryStream) -Length $script:Bytes.Length
+            Should -Invoke -CommandName Write-Progress -Times 0 -Exactly
         }
     }
     Describe "NewDirectoryWithSecurity" {

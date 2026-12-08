@@ -138,8 +138,45 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         $Before = (Get-Acl -LiteralPath $Path).Sddl
         $script:Runner.EnsureLabAcl("Live", $Path)
         (Get-LiveLastResult).Status | Should -Be "Failed"
-        (Get-LiveLastResult).Message | Should -Match "accounts other than Administrators and SYSTEM can change it"
+        (Get-LiveLastResult).Message | Should -Match "it inherits permissions from the folder above it"
         (Get-Acl -LiteralPath $Path).Sddl | Should -Be $Before
+    }
+    It "gives the operator its access on a real tree: read and list in ISO, Modify inside Builds, no DELETE on Builds\Client itself, nothing in Mount (D20)" {
+        # Use a made-up user SID as a stand-in operator; it isn't an administrator, and nothing resolves it
+        $Operator = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+        $Path = Join-Path -Path $script:AclRoot -ChildPath "layout"
+        $script:Runner.NewSecureDirectory($Path)
+        New-LiveLabTree -Path $Path
+        Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "ISO\a.iso") -Value "iso"
+        Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "Builds\Client\Autounattend.xml") -Value "xml"
+        $script:Runner.SetAdministratorsOwner($Path)
+        $null = $script:Runner.SetLabLayout($Path, $Operator, $true)
+        # Get-OperatorRight function; adds up the operator's Allow rights that apply to one item, inherited entries included
+        Function Get-OperatorRight {
+            Param ([String]$Item)
+            [Int64] $Mask = 0
+            ForEach ($Rule in @((Get-Acl -LiteralPath $Item).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+                If ($Rule.IdentityReference.Value -eq $Operator -and "$($Rule.AccessControlType)" -eq "Allow" -and ($Rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -eq 0) { $Mask = $Mask -bor [Int64][Int32]$Rule.FileSystemRights }
+            }
+            $Mask
+        }
+        $Read = [Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute
+        $Modify = [Int64][System.Security.AccessControl.FileSystemRights]::Modify
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "ISO\a.iso")) -band $Read) | Should -Be $Read
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "ISO\a.iso")) -band [Int64][System.Security.AccessControl.FileSystemRights]::WriteData) | Should -Be 0
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client\Autounattend.xml")) -band $Modify) | Should -Be $Modify
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client")) -band [Int64][System.Security.AccessControl.FileSystemRights]::Delete) | Should -Be 0
+        Get-OperatorRight (Join-Path -Path $Path -ChildPath "Mount") | Should -Be 0
+        (Get-Acl -LiteralPath (Join-Path -Path $Path -ChildPath "Mount")).AreAccessRulesProtected | Should -BeTrue
+        # The folder passes the check for that operator, and a second layout pass finds nothing to change
+        $script:Runner.TargetSid = $Operator
+        Try {
+            $script:Runner.EnsureLabAcl("Live", $Path)
+            (Get-LiveLastResult).Status | Should -Be "Satisfied"
+            @($script:Runner.SetLabLayout($Path, $Operator, $false)).Count | Should -Be 0
+        } Finally {
+            $script:Runner.TargetSid = $script:UserSid
+        }
     }
     It "refuses a trusted folder that holds a real junction" {
         $Link = Join-Path -Path $script:Good -ChildPath "ISO\link"

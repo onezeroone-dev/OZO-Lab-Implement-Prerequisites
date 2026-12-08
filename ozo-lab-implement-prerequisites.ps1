@@ -25,7 +25,7 @@
     .DESCRIPTION
     The ozo-lab-implement-prerequisites script prepares a Windows host for the One Zero One (OZO) Lab. It replaces ozo-ad-lab-implement-customization-prerequisites and ozo-ad-lab-implement-installation-prerequisites. Choose one mode:
 
-    -Customization prepares a host to build the two custom Windows ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, downloads the evaluation ISOs, and creates the lab network. Then ozo-ad-lab-customize-isos builds the two custom ISOs, OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso, which you hand to whoever installs the lab; they contain Microsoft's evaluation software, so hand them only to people building the lab for the same organisation as you, and don't publish them. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+    -Customization prepares a host to build the two custom Windows ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, where that account can edit the answer files and build scripts in Builds, downloads the evaluation ISOs, and creates the lab network. Then ozo-ad-lab-customize-isos builds the two custom ISOs, OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso, which you hand to whoever installs the lab; they contain Microsoft's evaluation software, so hand them only to people building the lab for the same organisation as you, and don't publish them. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
     -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks that the two custom ISOs from the customization step are present, and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
@@ -49,7 +49,7 @@
     .PARAMETER LocalGroup
     Specifies the local group to add the account to, by SID or name. The default is "S-1-5-32-578", the SID of the Hyper-V Administrators group, which works in every Windows language.
     .PARAMETER Member
-    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. The script refuses well-known groups and accounts (SIDs that don't start with S-1-5-21- or S-1-12-1-, such as Everyone and Authenticated Users), the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
+    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. The script refuses well-known groups and accounts (SIDs that don't start with S-1-5-21- or S-1-12-1-, such as Everyone and Authenticated Users), the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. In customization mode, this account is also the operator of the lab folder (see -LabPath). Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
     .PARAMETER PrefixLength
     Specifies the prefix length of the lab network. The default is 24.
     .PARAMETER Subnet
@@ -63,7 +63,7 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, and only administrators can change it; otherwise the script stops and asks you to remove it, because another account may have created or changed it. The script doesn't change the permissions of an existing folder. If only the empty Mount folder is missing (Git doesn't keep empty folders, so a copy made from the repository lacks it), the script creates it inside the folder, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it, apart from Builds\Client and Builds\Server: there, the operator (the account added to the Hyper-V Administrators group) can edit the answer files and build scripts, and create files and folders, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If another account has permissions the script doesn't give, the script stops and shows the icacls command that removes them; for a local administrator's account, it only warns, because a local administrator can change the folder anyway. If only the empty Mount folder is missing (Git doesn't keep empty folders, so a copy made from the repository lacks it), the script creates it, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
     .PARAMETER LabReleaseUri
@@ -107,7 +107,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. The C:\ozo-lab folder is restricted to administrators.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read it and edit Builds\Client and Builds\Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -151,6 +151,142 @@ Param (
 )
 # Use strict mode to catch uninitialized variables and missing properties
 Set-StrictMode -Version Latest
+
+# FUNCTIONS
+# Copy-OZOLabStream function
+Function Copy-OZOLabStream {
+    <#
+        .SYNOPSIS
+        Copies a download stream to a file stream, showing a throttled progress bar when asked.
+        .DESCRIPTION
+        Copies InputStream to OutputStream in 1 MB blocks. With -ShowProgress, it updates a Write-Progress bar at most twice a second, and completes it at the end; without it, it writes no progress at all. Progress is never logged.
+        .PARAMETER InputStream
+        Specifies the stream to read.
+        .PARAMETER OutputStream
+        Specifies the stream to write.
+        .PARAMETER Length
+        Specifies the expected length in bytes, or -1 when the server didn't send one.
+        .PARAMETER Activity
+        Specifies the progress bar's activity text.
+        .PARAMETER ShowProgress
+        Shows the progress bar.
+        .EXAMPLE
+        Copy-OZOLabStream -InputStream $In -OutputStream $Out -Length 1048576 -Activity "Downloading x.iso" -ShowProgress
+        Copies the stream and shows its progress.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Int64])]
+    Param (
+        [Parameter(Mandatory=$true)][System.IO.Stream]$InputStream,
+        [Parameter(Mandatory=$true)][System.IO.Stream]$OutputStream,
+        [Parameter(Mandatory=$false)][Int64]$Length = -1,
+        [Parameter(Mandatory=$false)][String]$Activity = "Downloading",
+        [Parameter(Mandatory=$false)][Switch]$ShowProgress
+    )
+    # Show the progress bar here even though the script hides Invoke-RestMethod's own (MAIN), and never show it without -ShowProgress
+    $ProgressPreference = "SilentlyContinue"
+    # Determine if progress is wanted
+    If ($ShowProgress -eq $true) {
+        # Progress is wanted; show it in this function only
+        $ProgressPreference = "Continue"
+    }
+    # Set up the buffer, the byte count and the clock that throttles the progress bar
+    [Byte[]] $Buffer = New-Object -TypeName Byte[] -ArgumentList 1048576
+    [Int64] $Total = 0
+    $Clock = [System.Diagnostics.Stopwatch]::StartNew()
+    [Int64] $Shown = -1000
+    # Read and write until the input stream ends
+    While (($Read = $InputStream.Read($Buffer,0,$Buffer.Length)) -gt 0) {
+        $OutputStream.Write($Buffer,0,$Read)
+        $Total += $Read
+        # Determine if progress is wanted and half a second has passed since the last update; updating on every block slows the download
+        If ($ShowProgress -eq $true -And ($Clock.ElapsedMilliseconds - $Shown) -ge 500) {
+            # Update the progress bar
+            $Shown = $Clock.ElapsedMilliseconds
+            # Determine if the length is known
+            If ($Length -gt 0) {
+                # Length is known; show the percentage
+                Write-Progress -Activity $Activity -Status ("{0:N0} of {1:N0} MB" -f [Math]::Floor($Total / 1MB),[Math]::Ceiling($Length / 1MB)) -PercentComplete ([Math]::Min(100,[Int32](($Total * 100) / $Length)))
+            } Else {
+                # Length is unknown; show the bytes so far
+                Write-Progress -Activity $Activity -Status ("{0:N0} MB" -f [Math]::Floor($Total / 1MB))
+            }
+        }
+    }
+    # Determine if progress is wanted
+    If ($ShowProgress -eq $true) {
+        # Complete the progress bar
+        Write-Progress -Activity $Activity -Completed
+    }
+    # Return the number of bytes copied
+    return $Total
+}
+
+# Save-OZOLabDownload function
+Function Save-OZOLabDownload {
+    <#
+        .SYNOPSIS
+        Downloads a URI to a file, streaming it, with an optional progress bar.
+        .DESCRIPTION
+        Replaces Invoke-WebRequest -OutFile, whose own progress bar makes large downloads very slow in Windows PowerShell 5.1. It follows redirects, sends a generic User-Agent (the GitHub API refuses requests without one), throws on an HTTP error, and replaces any file at OutFile.
+        .PARAMETER Uri
+        Specifies the URI to download.
+        .PARAMETER OutFile
+        Specifies the full path of the file to write.
+        .PARAMETER Activity
+        Specifies the progress bar's activity text.
+        .PARAMETER ShowProgress
+        Shows the progress bar.
+        .EXAMPLE
+        Save-OZOLabDownload -Uri "https://example.com/x.iso" -OutFile "C:\Temp\x.iso.partial" -ShowProgress
+        Downloads the file and shows its progress.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Void])]
+    Param (
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$Uri,
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$OutFile,
+        [Parameter(Mandatory=$false)][String]$Activity = "Downloading",
+        [Parameter(Mandatory=$false)][Switch]$ShowProgress
+    )
+    # Load System.Net.Http, which Windows PowerShell 5.1 doesn't load by default
+    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+    # Create the client; no timeout, because an evaluation ISO takes a long time
+    $Client = New-Object -TypeName System.Net.Http.HttpClient
+    $Client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+    $Client.DefaultRequestHeaders.UserAgent.ParseAdd("ozo-lab-implement-prerequisites/1.0.0")
+    $Response = $null
+    $InputStream = $null
+    $OutputStream = $null
+    # Try to download; the finally block releases the connection and the file
+    Try {
+        # Read the headers first, so the body streams instead of loading into memory
+        $Response = $Client.GetAsync($Uri,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $null = $Response.EnsureSuccessStatusCode()
+        # Set the length, or -1 when the server didn't send one
+        [Int64] $Length = -1
+        # Determine if the server sent a length
+        If ($null -ne $Response.Content.Headers.ContentLength) {
+            # Length is known
+            $Length = [Int64]$Response.Content.Headers.ContentLength
+        }
+        # Open the streams and copy
+        $InputStream = $Response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $OutputStream = New-Object -TypeName System.IO.FileStream -ArgumentList $OutFile,([System.IO.FileMode]::Create),([System.IO.FileAccess]::Write),([System.IO.FileShare]::None)
+        $null = Copy-OZOLabStream -InputStream $InputStream -OutputStream $OutputStream -Length $Length -Activity $Activity -ShowProgress:$ShowProgress
+        # Success
+    } Finally {
+        # Release the file, the stream, the response and the client
+        ForEach ($Disposable in @($OutputStream,$InputStream,$Response,$Client)) {
+            # Determine if there is something to release
+            If ($null -ne $Disposable) { $Disposable.Dispose() }
+        }
+    }
+}
 
 # CLASSES
 # OZOLabPrerequisites class
@@ -956,7 +1092,7 @@ Class OZOLabPrerequisites {
                 $this.AddResult($Step,"Failed",("'" + $LabPath + "' is incomplete (missing " + ($Fatal -join ", ") + "). Remove or rename it, and run this script again."))
                 return
             }
-            # Folder is complete apart from Mount; make sure it was created by an administrator, that only administrators can change it and that it holds no junctions or symbolic links
+            # Folder is complete apart from Mount; make sure it was created by an administrator, that only administrators (and the operator, in Builds) can change it, that it has no other operator and that it holds no junctions or symbolic links
             [String] $Refusal = $this.TestLabAcl($LabPath)
             # Determine if the folder was refused
             If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
@@ -964,14 +1100,46 @@ Class OZOLabPrerequisites {
                 $this.AddResult($Step,"Failed",$Refusal)
                 return
             }
-            # Determine if Mount is present
-            If ($MountMissing -eq $false) {
-                # Mount is present; record it as satisfied and return
-                $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
-                return
+            # Folder passed; set the full paths and the operator's name; .NET resolves a relative path against the process's folder, not PowerShell's
+            [String] $LabFullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath)
+            [String] $MountPath = Join-Path -Path $LabFullPath -ChildPath "Mount"
+            [String] $Access = "Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Client and Builds\Server."
+            # Try to find, and then make, the changes the operator layout still needs (D20); a folder from an earlier version is strictly admin-only and is migrated here
+            Try {
+                # Find the changes without making them
+                [System.Collections.Generic.List[String]] $Needed = @()
+                # Determine if Mount is missing; this script creates it because Git doesn't keep the empty folder in a release or a hand-filled copy (D19)
+                If ($MountMissing -eq $true) {
+                    # Mount is missing; it needs creating
+                    $Needed.Add("create Mount")
+                }
+                ForEach ($Change in $this.SetLabLayout($LabFullPath,$this.TargetSid,$false)) { $Needed.Add($Change) }
+                # Determine if nothing is needed
+                If ($Needed.Count -eq 0) {
+                    # Nothing is needed; record it as satisfied and return
+                    $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete. " + $Access))
+                    return
+                }
+                # Determine if ShouldProcess confirms the changes
+                If ($this.Cmdlet.ShouldProcess($LabPath,("Update the lab folder: " + ($Needed -join "; ")))) {
+                    # Determine if Mount is missing
+                    If ($MountMissing -eq $true) {
+                        # Mount is missing; create it admin-only, owned by Administrators, before the operator's read access is added to the folder
+                        $this.NewLabMount($MountPath)
+                    }
+                    # Make the remaining changes
+                    $null = $this.SetLabLayout($LabFullPath,$this.TargetSid,$true)
+                    # Record the change
+                    $this.AddResult($Step,"Changed",("'" + $LabPath + "' is complete; updated it (" + ($Needed -join "; ") + "). " + $Access))
+                } Else {
+                    # ShouldProcess does not confirm
+                    $this.AddResult($Step,"Declined",("'" + $LabPath + "' is complete; would update it (" + ($Needed -join "; ") + ")."))
+                }
+                # Success
+            } Catch {
+                # Failure; record it
+                $this.AddResult($Step,"Failed",("Unable to update '" + $LabPath + "' (" + $_.Exception.Message + "). Run this script again; if the error repeats, remove '" + $LabPath + "' after saving any files you changed in Builds."))
             }
-            # Mount is missing; create it inside the folder just proven admin-only, without changing the folder's own permissions
-            $this.NewLabMount($Step,$LabPath)
             return
         }
         # Determine if ShouldProcess confirms downloading the release
@@ -1019,14 +1187,17 @@ Class OZOLabPrerequisites {
                 ForEach ($Item in @(Get-ChildItem -LiteralPath $Top[0].FullName -Force -ErrorAction Stop)) {
                     Copy-Item -LiteralPath $Item.FullName -Destination $Staging -Recurse -Force -Confirm:$false -ErrorAction Stop
                 }
-                # Iterate over the empty folders that the ISO customization needs; create any that are missing
-                ForEach ($Folder in @("ISO","Mount")) {
-                    [String] $FolderPath = Join-Path -Path $Staging -ChildPath $Folder
-                    # Determine if the folder is missing
-                    If ((Test-Path -LiteralPath $FolderPath -PathType Container) -eq $false) {
-                        # Folder is missing; create it
-                        $null = New-Item -ItemType Directory -Path $FolderPath -Confirm:$false -ErrorAction Stop
-                    }
+                # Determine if ISO is missing; the ISO customization needs it
+                [String] $FolderPath = Join-Path -Path $Staging -ChildPath "ISO"
+                If ((Test-Path -LiteralPath $FolderPath -PathType Container) -eq $false) {
+                    # ISO is missing; create it, inheriting the staging folder's ACL
+                    $null = New-Item -ItemType Directory -Path $FolderPath -Confirm:$false -ErrorAction Stop
+                }
+                # Determine if Mount is missing; it stays admin-only, so it gets its own protected ACL (D20)
+                $FolderPath = Join-Path -Path $Staging -ChildPath "Mount"
+                If ((Test-Path -LiteralPath $FolderPath -PathType Container) -eq $false) {
+                    # Mount is missing; create it admin-only
+                    $this.NewSecureDirectory($FolderPath)
                 }
                 # Determine if the release is incomplete
                 [String[]] $Missing = $this.GetMissingLabItems($Staging)
@@ -1036,11 +1207,13 @@ Class OZOLabPrerequisites {
                 }
                 # Make Administrators the owner of everything copied, so a later run can tell this folder from one another account created
                 $this.SetAdministratorsOwner($Staging)
+                # Give the operator read access to the folder and Modify in Builds\Client and Builds\Server, while the staging folder is still out of reach (D20)
+                $null = $this.SetLabLayout($Staging,$this.TargetSid,$true)
                 # Move the staging folder into place with .NET, which fails if the lab folder appeared during the download; Move-Item would move the staging folder inside it instead
                 [System.IO.Directory]::Move($Staging,$LabFullPath)
                 # Staging folder is now the lab folder; record the change
                 $StagingCreated = $false
-                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'."))
+                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'. Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Client and Builds\Server."))
                 # Save a copy of the checked archive where the operator asked, if they did; the script never reads it back
                 $this.SaveOperatorCopy($ZipPath,[String]$this.Settings.LabZipPath,"OZO Lab release archive")
                 # Success
@@ -1097,27 +1270,10 @@ Class OZOLabPrerequisites {
         return $Missing.ToArray()
     }
     # METHODS: NewLabMount method
-    Hidden [Void] NewLabMount([String]$Step,[String]$LabPath) {
-        # Set the full path of Mount; .NET resolves a relative path against the process's folder, not PowerShell's
-        [String] $MountPath = Join-Path -Path $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath) -ChildPath "Mount"
-        # Determine if ShouldProcess confirms creating Mount
-        If ($this.Cmdlet.ShouldProcess($MountPath,"Create the empty Mount folder")) {
-            # Try to create Mount
-            Try {
-                # Create Mount with the admin-only ACL in one step, and make Administrators its owner, because an elevated account's new folder may be owned by that account
-                $this.NewSecureDirectory($MountPath)
-                $this.SetAdministratorsOwner($MountPath)
-                # Record the change
-                $this.AddResult($Step,"Changed",("'" + $LabPath + "' is complete and restricted to administrators; created Mount."))
-                # Success
-            } Catch {
-                # Failure; record it
-                $this.AddResult($Step,"Failed",("Unable to create '" + $MountPath + "' (" + $_.Exception.Message + "). Remove '" + $LabPath + "' and run this script again."))
-            }
-        } Else {
-            # ShouldProcess does not confirm
-            $this.AddResult($Step,"Declined",("'" + $LabPath + "' is complete and restricted to administrators; would create Mount."))
-        }
+    Hidden [Void] NewLabMount([String]$MountPath) {
+        # Create Mount with the admin-only ACL in one step, and make Administrators its owner, because an elevated account's new folder may be owned by that account
+        $this.NewSecureDirectory($MountPath)
+        $this.SetAdministratorsOwner($MountPath)
     }
     # METHODS: EnsureLabAcl method
     Hidden [Void] EnsureLabAcl([String]$Step,[String]$LabPath) {
@@ -1128,19 +1284,21 @@ Class OZOLabPrerequisites {
             # Folder was refused; record the failure
             $this.AddResult($Step,"Failed",$Refusal)
         } Else {
-            # Folder is owned by Administrators or SYSTEM and admin-only, so only administrators can have created anything inside it; record it as satisfied
-            $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
+            # Folder is owned by Administrators or SYSTEM and only administrators and the operator have access, so only they can have created anything inside it; record it as satisfied
+            $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and only administrators can change it."))
         }
     }
     # METHODS: TestLabAcl method
     Hidden [String] TestLabAcl([String]$LabPath) {
-        # Set the start and end of the refusal messages; the script never changes an existing folder, it only refuses it
+        # Set the start and end of the refusal messages
         [String] $Refusing = "Refusing to use '" + $LabPath + "': "
         [String] $Remove = " Remove '" + $LabPath + "' and run this script again."
         # Try to check the folder
         Try {
+            # Set the full path; the walk below compares full paths
+            [String] $FullPath = (Resolve-Path -LiteralPath $LabPath -ErrorAction Stop).ProviderPath
             # Determine if the folder itself is a junction or symbolic link; it could lead anywhere, and the OZO Lab release never contains one
-            If (([System.IO.File]::GetAttributes((Resolve-Path -LiteralPath $LabPath -ErrorAction Stop).ProviderPath) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            If (([System.IO.File]::GetAttributes($FullPath) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
                 # Folder is a reparse point; return the refusal
                 return ($Refusing + "it is a junction or symbolic link (a reparse point), which this script never creates." + $Remove)
             }
@@ -1151,12 +1309,13 @@ Class OZOLabPrerequisites {
                 # Owner isn't trusted; return the refusal
                 return ($Refusing + "it isn't owned by Administrators or SYSTEM, so another account may have created or changed it." + $Remove)
             }
-            # Determine if accounts other than Administrators and SYSTEM have access; this script never creates such a folder, and someone else may have changed what's in it
-            If ([OZOLabPrerequisites]::TestAdminOnlyAcl($Acl) -eq $false) {
-                # Folder isn't admin-only; return the refusal
-                return ($Refusing + "accounts other than Administrators and SYSTEM can change it, so another account may have changed what's in it. This script doesn't change the permissions of an existing folder." + $Remove)
+            # Determine if the folder inherits permissions from its parent; this script blocks inheritance when it creates the folder
+            If ([Boolean]$Acl.AreAccessRulesProtected -eq $false) {
+                # Folder inherits; return the refusal
+                return ($Refusing + "it inherits permissions from the folder above it, so accounts other than Administrators and SYSTEM may be able to change it." + $Remove)
             }
-            # Find the first junction or symbolic link in the folder from the listing's attributes; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
+            # Find the first junction or symbolic link in the folder from the listing's attributes, and keep every other item to check its permissions; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
+            [System.Collections.Generic.List[String]] $Items = @()
             $Link = Get-ChildItem -LiteralPath $LabPath -Force -ErrorAction Stop | ForEach-Object {
                 # Return the top-level item
                 $_
@@ -1165,27 +1324,247 @@ Class OZOLabPrerequisites {
                     # Item is a folder to search; return everything in it
                     Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
                 }
-            } | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 } | Select-Object -First 1
+            } | ForEach-Object {
+                # Determine if the item is a reparse point
+                If (($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    # Item is a reparse point; return it, which stops the walk
+                    $_
+                } Else {
+                    # Item is ordinary; keep its path
+                    $Items.Add($_.FullName)
+                }
+            } | Select-Object -First 1
             # Determine if the folder holds a junction or symbolic link
             If ($null -ne $Link) {
                 # Folder holds a reparse point; return the refusal
                 return ($Refusing + "'" + $Link.FullName + "' is a junction or symbolic link (a reparse point), which the OZO Lab release never contains." + $Remove)
             }
-            # Folder is owned by Administrators or SYSTEM, admin-only and holds no reparse points; return an empty string
+            # Set the two folders where the operator may have Modify
+            [String[]] $Builds = @((Join-Path -Path $FullPath -ChildPath "Builds\Client"),(Join-Path -Path $FullPath -ChildPath "Builds\Server"))
+            # Set up the operators found and the other accounts with permissions, by SID, with the first item each was found on
+            [System.Collections.Generic.List[String]] $Operators = @()
+            $Extra = [Ordered]@{}
+            # Iterate over the folder and everything in it; only explicit Allow entries matter, because the folder blocks inheritance and a Deny entry only takes access away
+            ForEach ($ItemPath in @(@($FullPath) + $Items.ToArray())) {
+                # Set the item's kind: the lab folder, one of the two Builds folders, or anything else
+                [Boolean] $IsRoot = ($ItemPath -eq $FullPath)
+                [Boolean] $IsBuild = ($Builds -contains $ItemPath)
+                # Read the item's explicit Allow entries; the root's were read above
+                $ItemAcl = $Acl
+                If ($IsRoot -eq $false) { $ItemAcl = Get-Acl -LiteralPath $ItemPath -ErrorAction Stop }
+                ForEach ($Rule in [OZOLabPrerequisites]::GetExplicitAllowRules($ItemAcl)) {
+                    [String] $Sid = $Rule.IdentityReference.Value
+                    [Int64] $Mask = [OZOLabPrerequisites]::GetRightsMask($Rule)
+                    # Determine if the entry is for Administrators or SYSTEM
+                    If (@("S-1-5-32-544","S-1-5-18") -contains $Sid) {
+                        # Administrators or SYSTEM; go to the next entry
+                        continue
+                    }
+                    # Determine if the entry is the OWNER RIGHTS limit in a Builds folder
+                    If ($IsBuild -eq $true -And $Sid -eq "S-1-3-4" -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ModifyRights) -eq $true) {
+                        # OWNER RIGHTS limit; go to the next entry
+                        continue
+                    }
+                    # Determine if the entry is an operator's: a single user account, as -Member accepts, with read and list on the lab folder, or at most Modify in a Builds folder; a group such as Authenticated Users is never an operator
+                    If ([String]::IsNullOrEmpty([OZOLabPrerequisites]::TestAllowedSid($Sid,$Sid)) -eq $true -And (($IsRoot -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ReadRights) -eq $true) -Or ($IsBuild -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ModifyRights) -eq $true))) {
+                        # Operator's entry; keep the SID once
+                        If ($Operators -notcontains $Sid) { $Operators.Add($Sid) }
+                        continue
+                    }
+                    # Entry this script never gives; keep the SID once, with the item
+                    If ($Extra.Contains($Sid) -eq $false) { $Extra[$Sid] = $ItemPath }
+                }
+            }
+            # Iterate over the operators found; the lab folder has one operator, so refuse another account's
+            ForEach ($Sid in $Operators) {
+                # Determine if this operator isn't this run's
+                If ($Sid -ne $this.TargetSid) {
+                    # Another operator; return the refusal naming both accounts
+                    [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+                    return ($Refusing + "it is set up for " + $Name + " (" + $Sid + "), but this run's account is " + $this.TargetName + " (" + $this.TargetSid + "); the lab folder has one operator. Run this script again with -Member " + [OZOLabPrerequisites]::QuoteArgument($Name) + ", or remove " + $Name + "'s permissions with: " + [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid) + " and run it again.")
+                }
+            }
+            # Iterate over the other accounts with permissions
+            ForEach ($Sid in @($Extra.Keys)) {
+                # Set the account's name and the command that removes its permissions
+                [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+                [String] $Removal = [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid)
+                # Determine if the account is a local administrator, who could change the folder anyway
+                If ($this.TestLocalAdministrator($Sid) -eq $true) {
+                    # Local administrator; warn and keep the folder
+                    $this.ozoLogger.Write(($Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give. " + $Name + " is a local administrator, so the folder is still used; to remove them, run: " + $Removal),"Warning")
+                } Else {
+                    # Another account; return the refusal with the command that removes its permissions
+                    return ($Refusing + $Name + " (" + $Sid + ") has permissions on '" + $Extra[$Sid] + "' that this script doesn't give, so another account may have changed what's in it. Remove them with: " + $Removal + " Then check the files in Builds, and run this script again.")
+                }
+            }
+            # Folder is owned by Administrators or SYSTEM, only administrators and this run's operator have access, and it holds no reparse points; return an empty string
             return ""
         } Catch {
             # Failure; return the reason
             return ("Unable to check '" + $LabPath + "' (" + $_.Exception.Message + ")." + $Remove)
         }
     }
+    # METHODS: TestLocalAdministrator method
+    Hidden [Boolean] TestLocalAdministrator([String]$Sid) {
+        # Try to list the direct members of Administrators; an account that can't be confirmed isn't treated as an administrator
+        Try {
+            return (@(Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction Stop | ForEach-Object { [String]$_.SID }) -contains $Sid)
+        } Catch {
+            # Failure; return false
+            return $false
+        }
+    }
+    # METHODS: GetIcaclsRemoval static method
+    static [String] GetIcaclsRemoval([String]$LabPath,[String]$Sid) {
+        # Return the icacls command that removes the account's grants from the folder and everything in it; icacls needs a * before a SID
+        return ("icacls " + [Char]34 + $LabPath + [Char]34 + " /remove:g *" + $Sid + " /T /C")
+    }
+    # PROPERTIES and METHODS for the operator layout (D20)
+    # Read and list, as ReadAndExecute plus Synchronize; Modify plus Synchronize; and create files and folders (WriteData and AppendData)
+    static [Int64] $ReadRights = 1179817
+    static [Int64] $ModifyRights = 1245631
+    static [Int64] $CreateRights = 6
+    # METHODS: GetRightsMask static method
+    static [Int64] GetRightsMask([Object]$Rule) {
+        # Read the access mask as an unsigned number; generic rights, which icacls writes on inherit-only entries, read as negative numbers
+        [Int64] $Mask = [Int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([Int32]$Rule.FileSystemRights),0)
+        # Map each generic right to the file rights it stands for: GENERIC_ALL, GENERIC_EXECUTE, GENERIC_WRITE and GENERIC_READ
+        If (($Mask -band [Int64]268435456) -ne 0) { $Mask = $Mask -bor [Int64]2032127 }
+        If (($Mask -band [Int64]536870912) -ne 0) { $Mask = $Mask -bor [Int64]1179808 }
+        If (($Mask -band [Int64]1073741824) -ne 0) { $Mask = $Mask -bor [Int64]1179926 }
+        If (($Mask -band [Int64]2147483648) -ne 0) { $Mask = $Mask -bor [Int64]1179785 }
+        # Return the mask without the generic bits
+        return ($Mask -band [Int64]268435455)
+    }
+    # METHODS: TestRightsWithin static method
+    static [Boolean] TestRightsWithin([Int64]$Mask,[Int64]$Allowed) {
+        # Return true when the mask grants nothing beyond the allowed rights
+        return (($Mask -band (-bnot $Allowed)) -eq 0)
+    }
+    # METHODS: GetExplicitAllowRules static method
+    static [Object[]] GetExplicitAllowRules([Object]$Acl) {
+        # Return the explicit (not inherited) Allow entries
+        return @($Acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | Where-Object { [String]$_.AccessControlType -eq "Allow" })
+    }
+    # METHODS: TestGrant static method
+    static [Boolean] TestGrant([Object]$Acl,[String]$Sid,[Int64]$Rights,[Boolean]$Self,[Boolean]$Children) {
+        # Add up the account's explicit Allow entries by where they apply: the item itself, files inside and folders inside; .NET may merge or split entries, so compare what they grant, not their form
+        [Int64] $SelfMask = 0
+        [Int64] $FileMask = 0
+        [Int64] $FolderMask = 0
+        ForEach ($Rule in [OZOLabPrerequisites]::GetExplicitAllowRules($Acl)) {
+            # Determine if the entry is for another account
+            If ($Rule.IdentityReference.Value -ne $Sid) { continue }
+            [Int64] $Mask = [OZOLabPrerequisites]::GetRightsMask($Rule)
+            # Determine if the entry applies to the item itself (not InheritOnly)
+            If (([Int32]$Rule.PropagationFlags -band 2) -eq 0) { $SelfMask = $SelfMask -bor $Mask }
+            # Determine if the entry is inherited all the way down (not NoPropagateInherit)
+            If (([Int32]$Rule.PropagationFlags -band 1) -eq 0) {
+                # Determine if files (ObjectInherit) and folders (ContainerInherit) inherit it
+                If (([Int32]$Rule.InheritanceFlags -band 2) -ne 0) { $FileMask = $FileMask -bor $Mask }
+                If (([Int32]$Rule.InheritanceFlags -band 1) -ne 0) { $FolderMask = $FolderMask -bor $Mask }
+            }
+        }
+        # Determine if the item itself lacks any of the rights
+        If ($Self -eq $true -And ($SelfMask -band $Rights) -ne $Rights) { return $false }
+        # Determine if the files or folders inside lack any of the rights
+        If ($Children -eq $true -And (($FileMask -band $Rights) -ne $Rights -Or ($FolderMask -band $Rights) -ne $Rights)) { return $false }
+        # Every right is granted; return true
+        return $true
+    }
+    # METHODS: NewAllowRule static method
+    static [System.Security.AccessControl.FileSystemAccessRule] NewAllowRule([String]$Sid,[Int64]$Rights,[String]$Inheritance,[String]$Propagation) {
+        # Build an Allow entry for the SID
+        return (New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid),([System.Security.AccessControl.FileSystemRights][Int32]$Rights),$Inheritance,$Propagation,"Allow")
+    }
+    # METHODS: SetDirectoryAccess method
+    Hidden [Void] SetDirectoryAccess([String]$Path,[Object]$Acl) {
+        # Write only the access list, never the owner: Set-Acl writes every section the object holds, and setting another account as owner needs a privilege the session may not have
+        $Access = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+        $Access.SetSecurityDescriptorSddlForm($Acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access),[System.Security.AccessControl.AccessControlSections]::Access)
+        Set-Acl -LiteralPath $Path -AclObject $Access -Confirm:$false -ErrorAction Stop
+    }
+    # METHODS: SetLabLayout method
+    Hidden [String[]] SetLabLayout([String]$Path,[String]$Sid,[Boolean]$Apply) {
+        # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in Builds\Client and Builds\Server with OWNER RIGHTS limited to Modify
+        [System.Collections.Generic.List[String]] $Changes = @()
+        [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+        # Set Mount; it comes first, so the operator's read access never reaches it
+        [String] $Mount = Join-Path -Path $Path -ChildPath "Mount"
+        # Determine if Mount exists and isn't admin-only with inheritance blocked
+        If ((Test-Path -LiteralPath $Mount -PathType Container) -eq $true -And [OZOLabPrerequisites]::TestAdminOnlyAcl((Get-Acl -LiteralPath $Mount -ErrorAction Stop)) -eq $false) {
+            # Mount isn't admin-only; determine if the change is to be made
+            If ($Apply -eq $true) {
+                # Determine if Mount isn't empty; the new ACL would be written to everything in it, which may be a mounted image
+                If (@(Get-ChildItem -LiteralPath $Mount -Force -ErrorAction Stop).Count -gt 0) {
+                    # Mount isn't empty; throw
+                    throw ("'" + $Mount + "' isn't empty; an ISO customization may be running or may have been interrupted. Let it finish, or empty Mount, and run this script again")
+                }
+                # Mount is empty; make it admin-only, owned by Administrators
+                Set-Acl -LiteralPath $Mount -AclObject ([OZOLabPrerequisites]::NewAdminOnlySecurity()) -Confirm:$false -ErrorAction Stop
+            }
+            $Changes.Add("make Mount admin-only")
+        }
+        # Determine if the operator can't read and list the lab folder and everything in it
+        $Acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+        If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::ReadRights,$true,$true) -eq $false) {
+            # Operator can't; determine if the change is to be made
+            If ($Apply -eq $true) {
+                # Add read and list for the folder and everything in it
+                $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::ReadRights,"ContainerInherit,ObjectInherit","None"))
+                $this.SetDirectoryAccess($Path,$Acl)
+            }
+            $Changes.Add(("let " + $Name + " read the lab folder"))
+        }
+        # Iterate over the two Builds folders
+        ForEach ($Build in @("Builds\Client","Builds\Server")) {
+            [String] $BuildPath = Join-Path -Path $Path -ChildPath $Build
+            $Acl = Get-Acl -LiteralPath $BuildPath -ErrorAction Stop
+            [Boolean] $Missing = $false
+            # Determine if the operator can't create files and folders in the folder itself; no DELETE, so the folder can't be swapped for a junction
+            If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::CreateRights,$true,$false) -eq $false) {
+                $Missing = $true
+                $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::CreateRights,"None","None"))
+            }
+            # Determine if the operator can't modify everything inside
+            If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::ModifyRights,$false,$true) -eq $false) {
+                $Missing = $true
+                $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::ModifyRights,"ContainerInherit,ObjectInherit","InheritOnly"))
+            }
+            # Determine if OWNER RIGHTS isn't limited to Modify inside; without it, the owner of a file the operator creates could open up its permissions
+            If ([OZOLabPrerequisites]::TestGrant($Acl,"S-1-3-4",[OZOLabPrerequisites]::ModifyRights,$false,$true) -eq $false) {
+                $Missing = $true
+                $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule("S-1-3-4",[OZOLabPrerequisites]::ModifyRights,"ContainerInherit,ObjectInherit","InheritOnly"))
+            }
+            # Determine if anything was missing
+            If ($Missing -eq $true) {
+                # Determine if the change is to be made
+                If ($Apply -eq $true) {
+                    # Write the folder's access list
+                    $this.SetDirectoryAccess($BuildPath,$Acl)
+                }
+                $Changes.Add(("let " + $Name + " edit " + $Build))
+            }
+        }
+        # Return the changes
+        return $Changes.ToArray()
+    }
     # METHODS: StepEvaluationISOs method
     Hidden [Void] StepEvaluationISOs() {
         # Set the step name
         [String] $Step = "EvaluationISOs"
         # Determine if the lab folder is not ready
-        If (@("Satisfied","Changed") -notcontains $this.GetStatus("LabResources")) {
-            # Lab folder is not ready; record it as skipped and return
-            $this.AddResult($Step,"Skipped","The OZO Lab release must be extracted first.")
+        [String] $LabStatus = $this.GetStatus("LabResources")
+        If (@("Satisfied","Changed") -notcontains $LabStatus) {
+            # Lab folder is not ready; determine if the LabResources step failed, for example because it refused an existing folder
+            If ($LabStatus -eq "Failed") {
+                # LabResources failed; record it as skipped, pointing at that step
+                $this.AddResult($Step,"Skipped","The lab folder isn't ready: fix the problem the LabResources step reports, then run this script again.")
+            } Else {
+                # LabResources was declined; the release isn't there yet
+                $this.AddResult($Step,"Skipped","The OZO Lab release must be extracted first.")
+            }
             return
         }
         # Set the ISO folder and the lists of outcomes
@@ -1842,8 +2221,8 @@ Class OZOLabPrerequisites {
         [String] $Partial = $Path + ".partial"
         # Try to download, check the hash and rename the file
         Try {
-            # Download to the .partial file
-            Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Partial -ErrorAction Stop
+            # Download to the .partial file, with a progress bar unless the session is non-interactive; the bar is never logged
+            Save-OZOLabDownload -Uri $Uri -OutFile $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial) -Activity ("Downloading " + (Split-Path -Path $Path -Leaf)) -ShowProgress:($this.NonInteractive -eq $false) -ErrorAction Stop
             # Determine if a hash is expected
             If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
                 # Hash is expected; compute it
@@ -1880,7 +2259,7 @@ Class OZOLabPrerequisites {
 # MAIN
 # Determine if the script was run rather than dot-sourced; the tests dot-source it to load the class without changing anything
 If ($MyInvocation.InvocationName -ne ".") {
-    # Hide the progress bar, which makes large downloads very slow in Windows PowerShell 5.1
+    # Hide the cmdlets' own progress bars (Invoke-RestMethod, Expand-Archive), which slow Windows PowerShell 5.1; Copy-OZOLabStream shows its own, throttled, for the downloads
     $ProgressPreference = "SilentlyContinue"
     # Collect the settings
     $Settings = @{

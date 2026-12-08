@@ -40,6 +40,7 @@ $script:OZOTestStubParameters = [Ordered]@{
     "New-NetIPAddress"              = '$IPAddress, $PrefixLength, $InterfaceIndex'
     "Get-NetNat"                    = ''
     "New-NetNat"                    = '$Name, $InternalIPInterfaceAddressPrefix'
+    "Save-OZOLabDownload"           = '[String]$Uri, [String]$OutFile, [String]$Activity, [Switch]$ShowProgress'
 }
 
 # Record the stubs this file defines, so Remove-OZOTestState can remove them
@@ -67,6 +68,7 @@ $script:OZOTestGuardedCommands = [Ordered]@{
     "Restart-Computer"              = @()
     "Start-Process"                 = @()
     "Invoke-WebRequest"             = @()
+    "Save-OZOLabDownload"           = @()
     "Invoke-RestMethod"             = @()
     "Set-Acl"                       = @("AclObject")
     "Invoke-CimMethod"              = @("InputObject")
@@ -194,7 +196,7 @@ Function New-OZOTestEnvironment {
 Function Get-OZOTestContentHash {
     <#
         .SYNOPSIS
-        Returns the SHA-256 hash of the bytes that the fake Invoke-WebRequest writes for a URI: the URI itself, in ASCII.
+        Returns the SHA-256 hash of the bytes that the fake Save-OZOLabDownload writes for a URI: the URI itself, in ASCII.
         .PARAMETER Content
         Specifies the content.
         .EXAMPLE
@@ -314,6 +316,7 @@ Function Add-OZOTestMock {
         ArchiveFolders      = @("onezeroone-dev-OZO-Lab-0123abc")
         ArchiveIncomplete   = $false
         Acl                 = (New-OZOTestAdminOnlyAcl)
+        Acls                = @{}
         Owners              = @{}
         NewDirectories      = [System.Collections.Generic.List[PSCustomObject]]::new()
         LocalGroupSids      = [System.Collections.Generic.List[String]]::new()
@@ -394,10 +397,10 @@ Function Add-OZOTestMock {
     # Mock the restart
     Mock -CommandName Restart-Computer -MockWith { }
     # Mock the downloads; the fake download writes the URI as the file's content, under the TestDrive only
-    Mock -CommandName Invoke-WebRequest -MockWith {
+    Mock -CommandName Save-OZOLabDownload -MockWith {
         # Determine if the path is outside the TestDrive
         If ([System.IO.Path]::GetFullPath($OutFile).StartsWith([System.IO.Path]::GetFullPath($TestDrive), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
-            throw ("Fake Invoke-WebRequest refused a path outside the TestDrive: " + $OutFile)
+            throw ("Fake Save-OZOLabDownload refused a path outside the TestDrive: " + $OutFile)
         }
         Set-Content -LiteralPath $OutFile -Value $Uri -NoNewline -Encoding Ascii
         # Determine if this download should fail part-way; the partial file stays, as after a dropped connection
@@ -419,12 +422,19 @@ Function Add-OZOTestMock {
             Set-Content -LiteralPath (Join-Path -Path $Top -ChildPath "README.md") -Value "OZO Lab"
         }
     }
-    # Mock the ACL commands; Set-Acl only records, so no test changes a real ACL
-    Mock -CommandName Set-Acl -RemoveParameterType AclObject -MockWith { }
-    # Get-Acl returns the fake access rules, with the owner from Owners (by full path) or Administrators by default
+    # Mock the ACL commands; Set-Acl only records the access list it was given in Acls (by path), so no test changes a real ACL
+    Mock -CommandName Set-Acl -RemoveParameterType AclObject -MockWith {
+        $Saved = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+        $Saved.SetSecurityDescriptorSddlForm($AclObject.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
+        # Record it under the final path: the script moves its staging folder (<lab>.<8 hex digits>.partial) into place with Directory.Move, which keeps the ACLs
+        $global:OZOTestState.Acls[([String]$LiteralPath -replace '\.[0-9a-f]{8}\.partial(?=\\|$)', '')] = $Saved
+    }
+    # Get-Acl returns the fake access rules from Acls (by full path) or Acl, with the owner from Owners (by full path) or Administrators by default
     Mock -CommandName Get-Acl -MockWith {
+        $Source = $global:OZOTestState.Acl
+        If ($global:OZOTestState.Acls.ContainsKey([String]$LiteralPath)) { $Source = $global:OZOTestState.Acls[[String]$LiteralPath] }
         $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-        $Security.SetSecurityDescriptorSddlForm($global:OZOTestState.Acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
+        $Security.SetSecurityDescriptorSddlForm($Source.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
         [String] $Owner = "S-1-5-32-544"
         If ($global:OZOTestState.Owners.ContainsKey([String]$LiteralPath)) { $Owner = $global:OZOTestState.Owners[[String]$LiteralPath] }
         $Security.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Owner))
@@ -468,6 +478,35 @@ Function New-OZOTestAdminOnlyAcl {
     $Security.SetAccessRuleProtection($true, $false)
     ForEach ($Sid in @("S-1-5-32-544", "S-1-5-18")) {
         $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
+    }
+    return $Security
+}
+
+# New-OZOTestLooseAcl function
+Function New-OZOTestLooseAcl {
+    <#
+        .SYNOPSIS
+        Builds an ACL like New-OZOTestAdminOnlyAcl, plus explicit Allow entries that the script never gives, for the fake Get-Acl.
+        .PARAMETER Sid
+        Specifies the SIDs to give the extra rights to. The default is Authenticated Users (S-1-5-11).
+        .PARAMETER Rights
+        Specifies the rights to give. The default is Modify.
+        .EXAMPLE
+        (Get-OZOTestState).Acl = New-OZOTestLooseAcl
+        Makes the fake lab folder changeable by Authenticated Users.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it builds an object in memory only.')]
+    [CmdletBinding()]
+    [OutputType([System.Security.AccessControl.DirectorySecurity])]
+    Param (
+        [Parameter(Mandatory = $false)][String[]]$Sid = @("S-1-5-11"),
+        [Parameter(Mandatory = $false)][System.Security.AccessControl.FileSystemRights]$Rights = "Modify"
+    )
+    $Security = New-OZOTestAdminOnlyAcl
+    ForEach ($Item in $Sid) {
+        $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Item), $Rights, "ContainerInherit,ObjectInherit", "None", "Allow"))
     }
     return $Security
 }

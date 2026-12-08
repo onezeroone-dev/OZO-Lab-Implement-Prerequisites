@@ -61,7 +61,7 @@ Describe "Script file" {
         $script:Text | Should -Match '(?m)^Set-StrictMode -Version Latest'
     }
     It "passes -ErrorAction Stop to every call that a Try block must catch" {
-        $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Invoke-WebRequest", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-AuthenticodeSignature", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer")
+        $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Save-OZOLabDownload", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-AuthenticodeSignature", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer")
         # The pending-restart key check is the one deliberate exception: it only warns, so an unreadable key counts as absent
         # The local-group check is another: "not found" there means "not a local group"
         $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-Item -LiteralPath `$Key *" -and $_.Extent.Text -notlike "Get-LocalGroup -SID `$Sid -ErrorAction SilentlyContinue" })
@@ -107,6 +107,10 @@ Describe "Script file" {
     }
     It "reads the real command line to detect -NonInteractive, which Get-OZOUserInteractive misses" {
         $script:Text | Should -Match ([Regex]::Escape('[Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())'))
+    }
+    It "regression: downloads with Save-OZOLabDownload, never Invoke-WebRequest, whose own progress bar slows Windows PowerShell 5.1" {
+        @(Get-OZOTestCall -Name "Invoke-WebRequest").Count | Should -Be 0
+        @(Get-OZOTestCall -Name "Save-OZOLabDownload").Count | Should -BeGreaterThan 0
     }
     It "never uses Invoke-Expression or reads RestartRequired" {
         $script:Text | Should -Not -Match 'Invoke-Expression|\biex\b'
@@ -278,6 +282,13 @@ Describe "Parameters and help" {
             # Tie the group and the account running the script into one sentence; the mode's step list names the group on its own
             ($Paragraph[0] -replace '\s+', ' ') | Should -Match "\bHyper-V Administrators group\b[^.]*\bthe (one|account) running the script\b" -Because $Mode
         }
+    }
+    It "names in the -LabPath help the operator's access, the one-operator rule, the icacls command and the local-administrator warning (D20)" {
+        $LabHelp = (($script:Help.parameters.parameter | Where-Object { $_.name -eq "LabPath" }).description | Out-String) -replace '\s+', ' '
+        ForEach ($Pattern in @("\bBuilds\\Client\b[^.]*\boperator\b[^.]*\bedit\b", "\bMount\b[^.]*\badministrators only\b", "\bone operator\b", "\bicacls\b", "\blocal administrator\b[^.]*\bwarns\b")) {
+            $LabHelp | Should -Match $Pattern -Because ("the -LabPath help must say " + $Pattern)
+        }
+        (($script:Help.alertSet | Out-String) -replace '\s+', ' ') | Should -Match "System Image Manager as Administrator"
     }
     It "documents WhatIf and Confirm" {
         ForEach ($Name in @("WhatIf", "Confirm")) {

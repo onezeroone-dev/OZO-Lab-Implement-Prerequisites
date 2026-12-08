@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (D20 built, worktree `operator-access`)
+
+- Agents: Pshelly
+- Built D20 in a worktree (the human was running the working copy): operator layout on new and migrated folders, `TestLabAcl` rewrite, mismatch/extra-ACE handling, download progress bar, EvaluationISOs wording. 24 new unit tests, 1 new Live test. Not merged or pushed.
+
 ## 2026-12-07 (build test: missing Mount, operator access)
 
 - Agents: consultant, Pshelly, PaulBlart
