@@ -114,14 +114,14 @@ to scan for control characters after a scripted edit is in the global
 - The Live AfterAll removes junctions non-recursively first, and the
   reparse-point walk stops at the first match (`Select-Object -First 1`),
   which is its only protection on 5.1. **Inferred**.
-- The script sets `$ProgressPreference = "SilentlyContinue"` (`:1836`).
+- The script sets `$ProgressPreference = "SilentlyContinue"` (`:1884`).
   **Verified** (reading).
 
 ## Hypotheses to test
 
 - Windows applies the owner in the security descriptor at creation, so a
   new folder is owned by Administrators. If so, drop `CurrentUserSid` from
-  the post-check (`:1720`). **Hypothesis**: Live test `:72`, elevated.
+  the post-check (`:1768`). **Hypothesis**: Live test `:72`, elevated.
 - A DISM image left mounted under `Mount` shows real junctions, which is
   why `Mount` isn't searched. **Hypothesis** (Pshelly is confident; not seen
   on a real mount).
@@ -133,12 +133,16 @@ to scan for control characters after a scripted edit is in the global
   admin-only, and never downloads or checks the commit pin
   (`ozo-lab-implement-prerequisites.ps1:948-958`). Complete means
   `Builds\Client`, `Builds\Server`, `WIM\Windows Client`,
-  `WIM\Windows Server`, `ISO` and `Mount` exist (`GetMissingLabItems`,
-  `:1068-1080`). Admin-only means owned by Administrators or SYSTEM, no
-  other account has access, and no junctions or symbolic links
-  (`EnsureLabAcl`, about `:1084-1113`). The download path itself creates
-  `ISO` and `Mount` and sets Administrators as owner (`:1005-1020`).
-  **Verified** by reading the code, 2026-12-05; not yet run.
+  `WIM\Windows Server` and `ISO` exist (`GetMissingLabItems`). A missing
+  `Mount` alone isn't a failure (D19, 2026-12-07): after the folder passes
+  the admin-only checks, the script creates `Mount` with the admin-only ACL,
+  makes Administrators its owner and reports "created Mount" (`NewLabMount`).
+  Admin-only means owned by Administrators or SYSTEM, no other account has
+  access, and no junctions or symbolic links (`TestLabAcl`). The download
+  path itself creates `ISO` and `Mount` and sets Administrators as owner.
+  **Verified** by the unit suite (mocked ACLs), 2026-12-07; not yet run on a
+  real lab folder. Found in the build test: `git archive` leaves out `Mount`,
+  because Git doesn't store empty folders (OZO-Lab tracks `ISO/.gitinclude`).
 - **Commands** (elevated PowerShell on `ZA-XPS-8940`; the human chose this for
   the pre-release build test, global OVERVIEW.md). `git archive` makes the
   same tree as GitHub's release zipball, from the committed `development`
@@ -151,7 +155,8 @@ to scan for control characters after a scripted edit is in the global
   $Zip = Join-Path $Env:TEMP "ozo-lab-development.zip"
   git -C $Src archive --format=zip --output=$Zip development
   Expand-Archive -LiteralPath $Zip -DestinationPath "C:\ozo-lab"
-  New-Item -ItemType Directory -Path "C:\ozo-lab\ISO","C:\ozo-lab\Mount" -Force
+  # ISO normally comes with the release; Mount is optional, the script creates it (D19)
+  New-Item -ItemType Directory -Path "C:\ozo-lab\ISO" -Force
   icacls "C:\ozo-lab" /setowner "*S-1-5-32-544" /T /C
   icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /T /C
   ```

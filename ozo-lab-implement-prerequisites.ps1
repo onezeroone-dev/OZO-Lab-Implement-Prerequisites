@@ -63,7 +63,7 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, and only administrators can change it; otherwise the script stops and asks you to remove it, because another account may have created or changed it. The script doesn't change the permissions of an existing folder. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". The script creates the folder so that only administrators can change it. If the folder already exists, it is kept only if it is complete, is owned by Administrators or SYSTEM, and only administrators can change it; otherwise the script stops and asks you to remove it, because another account may have created or changed it. The script doesn't change the permissions of an existing folder. If only the empty Mount folder is missing (Git doesn't keep empty folders, so a copy made from the repository lacks it), the script creates it inside the folder, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is, or holds, a junction or symbolic link; the Mount folder is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy.
     .PARAMETER LabReleaseUri
@@ -946,15 +946,32 @@ Class OZOLabPrerequisites {
         }
         # Determine if the folder exists
         If ((Test-Path -LiteralPath $LabPath -PathType Container) -eq $true) {
-            # Folder exists; determine if it is incomplete
+            # Folder exists; get its missing items, and set aside Mount, which this script creates because Git doesn't keep the empty folder in a release or a hand-filled copy (D19)
             [String[]] $Missing = $this.GetMissingLabItems($LabPath)
-            If ($Missing.Count -gt 0) {
+            [Boolean] $MountMissing = ($Missing -contains "Mount")
+            [String[]] $Fatal = @($Missing | Where-Object { $_ -ne "Mount" })
+            # Determine if anything other than Mount is missing
+            If ($Fatal.Count -gt 0) {
                 # Folder is incomplete; record the failure and return
-                $this.AddResult($Step,"Failed",("'" + $LabPath + "' is incomplete (missing " + ($Missing -join ", ") + "). Remove or rename it, and run this script again."))
+                $this.AddResult($Step,"Failed",("'" + $LabPath + "' is incomplete (missing " + ($Fatal -join ", ") + "). Remove or rename it, and run this script again."))
                 return
             }
-            # Folder is complete; make sure it was created by an administrator, that only administrators can change it and that it holds no junctions or symbolic links
-            $this.EnsureLabAcl($Step,$LabPath)
+            # Folder is complete apart from Mount; make sure it was created by an administrator, that only administrators can change it and that it holds no junctions or symbolic links
+            [String] $Refusal = $this.TestLabAcl($LabPath)
+            # Determine if the folder was refused
+            If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+                # Folder was refused; record the failure and return
+                $this.AddResult($Step,"Failed",$Refusal)
+                return
+            }
+            # Determine if Mount is present
+            If ($MountMissing -eq $false) {
+                # Mount is present; record it as satisfied and return
+                $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
+                return
+            }
+            # Mount is missing; create it inside the folder just proven admin-only, without changing the folder's own permissions
+            $this.NewLabMount($Step,$LabPath)
             return
         }
         # Determine if ShouldProcess confirms downloading the release
@@ -1079,8 +1096,44 @@ Class OZOLabPrerequisites {
         # Return the missing folders
         return $Missing.ToArray()
     }
+    # METHODS: NewLabMount method
+    Hidden [Void] NewLabMount([String]$Step,[String]$LabPath) {
+        # Set the full path of Mount; .NET resolves a relative path against the process's folder, not PowerShell's
+        [String] $MountPath = Join-Path -Path $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath) -ChildPath "Mount"
+        # Determine if ShouldProcess confirms creating Mount
+        If ($this.Cmdlet.ShouldProcess($MountPath,"Create the empty Mount folder")) {
+            # Try to create Mount
+            Try {
+                # Create Mount with the admin-only ACL in one step, and make Administrators its owner, because an elevated account's new folder may be owned by that account
+                $this.NewSecureDirectory($MountPath)
+                $this.SetAdministratorsOwner($MountPath)
+                # Record the change
+                $this.AddResult($Step,"Changed",("'" + $LabPath + "' is complete and restricted to administrators; created Mount."))
+                # Success
+            } Catch {
+                # Failure; record it
+                $this.AddResult($Step,"Failed",("Unable to create '" + $MountPath + "' (" + $_.Exception.Message + "). Remove '" + $LabPath + "' and run this script again."))
+            }
+        } Else {
+            # ShouldProcess does not confirm
+            $this.AddResult($Step,"Declined",("'" + $LabPath + "' is complete and restricted to administrators; would create Mount."))
+        }
+    }
     # METHODS: EnsureLabAcl method
     Hidden [Void] EnsureLabAcl([String]$Step,[String]$LabPath) {
+        # Check the folder
+        [String] $Refusal = $this.TestLabAcl($LabPath)
+        # Determine if the folder was refused
+        If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
+            # Folder was refused; record the failure
+            $this.AddResult($Step,"Failed",$Refusal)
+        } Else {
+            # Folder is owned by Administrators or SYSTEM and admin-only, so only administrators can have created anything inside it; record it as satisfied
+            $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
+        }
+    }
+    # METHODS: TestLabAcl method
+    Hidden [String] TestLabAcl([String]$LabPath) {
         # Set the start and end of the refusal messages; the script never changes an existing folder, it only refuses it
         [String] $Refusing = "Refusing to use '" + $LabPath + "': "
         [String] $Remove = " Remove '" + $LabPath + "' and run this script again."
@@ -1088,23 +1141,20 @@ Class OZOLabPrerequisites {
         Try {
             # Determine if the folder itself is a junction or symbolic link; it could lead anywhere, and the OZO Lab release never contains one
             If (([System.IO.File]::GetAttributes((Resolve-Path -LiteralPath $LabPath -ErrorAction Stop).ProviderPath) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-                # Folder is a reparse point; record the failure and return
-                $this.AddResult($Step,"Failed",($Refusing + "it is a junction or symbolic link (a reparse point), which this script never creates." + $Remove))
-                return
+                # Folder is a reparse point; return the refusal
+                return ($Refusing + "it is a junction or symbolic link (a reparse point), which this script never creates." + $Remove)
             }
             # Read the folder's owner and access control list
             $Acl = Get-Acl -LiteralPath $LabPath -ErrorAction Stop
             # Determine if the folder isn't owned by Administrators or SYSTEM; this script sets that owner when it creates the folder, and a standard user can't
             If ([OZOLabPrerequisites]::TestTrustedOwner($Acl) -eq $false) {
-                # Owner isn't trusted; record the failure and return
-                $this.AddResult($Step,"Failed",($Refusing + "it isn't owned by Administrators or SYSTEM, so another account may have created or changed it." + $Remove))
-                return
+                # Owner isn't trusted; return the refusal
+                return ($Refusing + "it isn't owned by Administrators or SYSTEM, so another account may have created or changed it." + $Remove)
             }
             # Determine if accounts other than Administrators and SYSTEM have access; this script never creates such a folder, and someone else may have changed what's in it
             If ([OZOLabPrerequisites]::TestAdminOnlyAcl($Acl) -eq $false) {
-                # Folder isn't admin-only; record the failure and return
-                $this.AddResult($Step,"Failed",($Refusing + "accounts other than Administrators and SYSTEM can change it, so another account may have changed what's in it. This script doesn't change the permissions of an existing folder." + $Remove))
-                return
+                # Folder isn't admin-only; return the refusal
+                return ($Refusing + "accounts other than Administrators and SYSTEM can change it, so another account may have changed what's in it. This script doesn't change the permissions of an existing folder." + $Remove)
             }
             # Find the first junction or symbolic link in the folder from the listing's attributes; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
             $Link = Get-ChildItem -LiteralPath $LabPath -Force -ErrorAction Stop | ForEach-Object {
@@ -1118,16 +1168,14 @@ Class OZOLabPrerequisites {
             } | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 } | Select-Object -First 1
             # Determine if the folder holds a junction or symbolic link
             If ($null -ne $Link) {
-                # Folder holds a reparse point; record the failure and return
-                $this.AddResult($Step,"Failed",($Refusing + "'" + $Link.FullName + "' is a junction or symbolic link (a reparse point), which the OZO Lab release never contains." + $Remove))
-                return
+                # Folder holds a reparse point; return the refusal
+                return ($Refusing + "'" + $Link.FullName + "' is a junction or symbolic link (a reparse point), which the OZO Lab release never contains." + $Remove)
             }
-            # Folder is owned by Administrators or SYSTEM and admin-only, so only administrators can have created anything inside it; record it as satisfied
-            $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and restricted to administrators."))
-            # Success
+            # Folder is owned by Administrators or SYSTEM, admin-only and holds no reparse points; return an empty string
+            return ""
         } Catch {
-            # Failure; record it
-            $this.AddResult($Step,"Failed",("Unable to check '" + $LabPath + "' (" + $_.Exception.Message + ")." + $Remove))
+            # Failure; return the reason
+            return ("Unable to check '" + $LabPath + "' (" + $_.Exception.Message + ")." + $Remove)
         }
     }
     # METHODS: StepEvaluationISOs method

@@ -39,7 +39,7 @@ None.
 
 1. **The elevated Live run** (`Tests\Live`, 11 tests; the human, before the
    build test). If `:72` passes, the new folder's owner is Administrators:
-   have Pshelly drop `CurrentUserSid` from the post-check (`:1720`). If it
+   have Pshelly drop `CurrentUserSid` from the post-check (`:1768`). If it
    fails, Pshelly adds `SetOwner(Administrators)` right after creation.
 2. **Build test from the local `development` branch** (global STATUS step 1):
    with `C:\ozo-lab` hand-filled ([KNOWLEDGE.md](KNOWLEDGE.md), "Build test

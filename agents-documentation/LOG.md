@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (build test: missing Mount)
+
+- Agents: consultant, Pshelly
+- The build test failed at LabResources: the hand-filled `C:\ozo-lab` lacked `Mount`, because Git doesn't store empty folders. The human decided the script creates a missing `Mount` (D19); Pshelly added `NewLabMount` and split `EnsureLabAcl` into `TestLabAcl`, with four tests (313/313 on 7, 5.1 and -NonInteractive, exit 0; PSSA 0; the new tests fail on the old code).
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 4: Contesta's audit)
 
 - Agents: consultant, Contesta, Pshelly, Commela

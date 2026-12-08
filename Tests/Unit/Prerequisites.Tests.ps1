@@ -855,6 +855,57 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
         }
+        It "regression: creates a missing Mount in an existing admin-only folder, owned by Administrators, and says so (D19)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Step $Run "LabResources").Message | Should -Match "created Mount"
+            Test-Path -LiteralPath $Mount -PathType Container | Should -BeTrue
+            $Created = @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -eq $Mount })
+            $Created.Count | Should -Be 1
+            $Created[0].AdminOnly | Should -BeTrue
+            Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" }
+            # The existing folder's own permissions are never changed, and nothing is downloaded again
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
+            Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly
+            (Get-Step $Run "EvaluationISOs").Status | Should -Not -Be "Skipped"
+            $Run.ExitCode | Should -Not -Be 1
+        }
+        It "doesn't create a missing Mount in a folder it refuses (D19)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            $Loose = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Loose.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "Modify", "Allow"))
+            (Get-OZOTestState).Acl = $Loose
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "accounts other than Administrators and SYSTEM can change it"
+            Test-Path -LiteralPath $Mount | Should -BeFalse
+        }
+        It "declines to create a missing Mount with -WhatIf (D19)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Declined"
+            (Get-Step $Run "LabResources").Message | Should -Match "would create Mount"
+            Test-Path -LiteralPath $Mount | Should -BeFalse
+        }
+        It "still fails, and creates no Mount, when another item is missing as well (D19)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            Remove-Item -LiteralPath (Join-Path -Path $script:LabPath -ChildPath "ISO") -Recurse -Force
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("is incomplete (missing ISO)."))
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            Test-Path -LiteralPath $Mount | Should -BeFalse
+        }
         It "fails when -LabPath is a file" {
             Set-Content -LiteralPath $script:LabPath -Value "file"
             $Run = Invoke-Run -Parameters $script:Parameters

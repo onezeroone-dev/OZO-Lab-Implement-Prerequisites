@@ -123,3 +123,10 @@ supersedes the old one, and note that in the old entry.
 - **Decision:** The PSScriptInfo field is empty; `#Requires` alone declares OZO and OZOLogger. A PSScriptInfo test pins both.
 - **Why:** Publish-Script leaves out modules listed in that field, so `Install-Script` wouldn't install them for operators. The field is for modules that aren't in the Gallery, and both are (`Find-Module`, 2026-12-05). Found by Pshelly; same fix in Create-VMs (its D20).
 - **Revisit if:** the script depends on a module that isn't in the PowerShell Gallery.
+
+## D19: The script creates a missing Mount in an existing lab folder (2026-12-07)
+
+- **Decision:** An existing lab folder that lacks only `Mount` isn't refused. After the folder passes its ownership, permissions and reparse-point checks, the script creates `Mount` inside it with the admin-only ACL, makes Administrators its owner, and reports "created Mount" in the step message (status Changed; Declined under `-WhatIf`). Any other missing item (`Builds\*`, `WIM\*`, `ISO`) still fails the step. The existing folder's own permissions are never changed.
+- **Why:** The human's decision, after the build test failed on a hand-filled `C:\ozo-lab`: Git doesn't store empty folders, so a `git archive` or release copy lacks `Mount`. OZO-Lab tracks `ISO/.gitinclude` so `ISO` ships, but `Mount` must stay empty (DISM mounts images there), so it stays out of the repo. Creating it only after the checks means it lands inside a folder already proven admin-only.
+- **Scope:** `Mount` only, by the human's choice; not extended to `ISO` or other folders.
+- **Revisit if:** another empty folder becomes necessary, or OZO-Lab starts shipping `Mount`.
