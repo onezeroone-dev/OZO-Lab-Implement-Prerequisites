@@ -12,7 +12,7 @@ rebuild.
 Builds folders; `-Installation` warns about missing customized Linux ISOs.
 **419/419 on 7 and 5.1, PSSA 0; Contesta hasn't audited it.** The Live tests
 were edited, not run. Two questions for the human are in the global project's
-STATUS. Then the pins in the global `PINS.md`, if the human confirms.
+STATUS. Then the pins in the global `PINS.md` (confirmed by the human).
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
