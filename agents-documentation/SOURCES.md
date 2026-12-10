@@ -3,7 +3,7 @@
 | Source | Accessed | What it established | Status |
 |---|---|---|---|
 | [../README.md](../README.md), [../CHANGELOG.md](../CHANGELOG.md), [../LICENSE](../LICENSE) | 2026-12-04 | Purpose, parameters, version history (1.1.0), GPL-2.0 licence; README default for `OZOADLabZipPath` disagrees with the code | Current |
-| [../ozo-ad-lab-implement-customization-prerequisites.ps1](../ozo-ad-lab-implement-customization-prerequisites.ps1) | 2026-12-04 | Full behaviour; basis of every finding in KNOWLEDGE.md | Current |
+| `ozo-ad-lab-implement-customization-prerequisites.ps1` (this repo's script before the merge; in git history) | 2026-12-04 | Full behaviour; basis of every finding in KNOWLEDGE.md | Current |
 | `~/Git/Orchestrator/OZO-AD-Lab-Implement-Installation-Prerequisites/ozo-ad-lab-implement-installation-prerequisites.ps1` | 2026-12-04 | Shows the duplicated methods | Current |
 | `~/Git/Orchestrator/claude/labs/ozo-ad-lab.md` | 2026-12-04 | Finished lab's shape (switch, IPs) | Current |
 | [OZO AD Lab Part II: Customization Prerequisites](https://onezeroone.dev/active-directory-lab-part-ii-customization-prerequisites/) | not yet read | The manual steps this script automates; read in M1 | To read |

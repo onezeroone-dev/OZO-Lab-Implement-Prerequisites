@@ -49,7 +49,11 @@
     .PARAMETER LocalGroup
     Specifies the local group to add the account to, by SID or name. The default is "S-1-5-32-578", the SID of the Hyper-V Administrators group, which works in every Windows language.
     .PARAMETER Member
-    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use. The script refuses well-known groups and accounts (SIDs that don't start with S-1-5-21- or S-1-12-1-, such as Everyone and Authenticated Users), the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested. In customization mode, this account is also the operator of the lab folder (see -LabPath). Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
+    Specifies the account to add to the Hyper-V Administrators group, as DOMAIN\user, COMPUTER\user, .\user or a SID. The alias is Account. By default, the script adds the account running it; if your desktop is signed in as a different account, it asks which one to add, and with -WhatIf it shows the -Member command to use.
+
+    The script refuses well-known groups and accounts (SIDs that don't start with S-1-5-21- or S-1-12-1-, such as Everyone and Authenticated Users), the Guest account (RID 501), Domain Users (513), Domain Guests (514), Domain Computers (515) and local groups. It can't tell a domain or Microsoft Entra ID group from a user, so don't give it a group. Microsoft Entra ID accounts (AzureAD\user, or a SID starting S-1-12-1-) are expected to work, but haven't been tested.
+
+    In customization mode, this account is also the operator of the lab folder (see -LabPath). Hyper-V Administrators membership is close to full administrator access to this computer; the summary shows the command to remove it.
     .PARAMETER PrefixLength
     Specifies the prefix length of the lab network. The default is 24.
     .PARAMETER Subnet
@@ -63,7 +67,15 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace those four folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates, and the two Linux folders in Builds, which an earlier version's folder doesn't have and the script only warns about), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, the folders in Builds included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab".
+
+    Only administrators can change the folder, apart from Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace those four folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator.
+
+    An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates, and the two Linux folders in Builds, which an earlier version's folder doesn't have and the script only warns about), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added.
+
+    The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway.
+
+    The script also refuses a folder that is, or holds, a junction or symbolic link, the folders in Builds included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabReleaseUri
@@ -314,9 +326,11 @@ Function Save-OZOLabDownload {
     Try {
         # Follow at most 10 redirects by hand; every hop, the first included, must be https (PaulBlart F5)
         [Uri] $Next = New-Object -TypeName System.Uri -ArgumentList $Uri
+        # Iterate over the hops until one isn't a redirect
         For ([Int32] $Hop = 0; $true; $Hop++) {
             # Determine if this hop isn't https
             If ($Next.IsAbsoluteUri -eq $false -Or $Next.Scheme -ne "https") {
+                # Hop isn't https; throw
                 throw ("Refusing to download from '" + $Next.OriginalString + "', because it isn't an https address.")
             }
             # Read the headers first, so the body streams instead of loading into memory
@@ -326,15 +340,19 @@ Function Save-OZOLabDownload {
             If (@(301,302,303,307,308) -notcontains $Status -Or $null -eq $Response.Headers.Location) { break }
             # Determine if there were too many redirects
             If ($Hop -ge 10) {
+                # Too many redirects; throw
                 throw ("Too many redirects downloading '" + $Uri + "'.")
             }
-            # Resolve the location against this hop, release the redirect response and follow it
+            # Set the location that the redirect gives
             [Uri] $Location = $Response.Headers.Location
+            # Determine if the location is relative; resolve it against this hop
             If ($Location.IsAbsoluteUri -eq $false) { $Location = New-Object -TypeName System.Uri -ArgumentList $Next,$Location }
+            # Release the redirect response and follow the location
             $Next = $Location
             $Response.Dispose()
             $Response = $null
         }
+        # Throw if the server returned an HTTP error
         $null = $Response.EnsureSuccessStatusCode()
         # Set the length, or -1 when the server didn't send one
         [Int64] $Length = -1
@@ -349,7 +367,7 @@ Function Save-OZOLabDownload {
         $null = Copy-OZOLabStream -InputStream $InputStream -OutputStream $OutputStream -Length $Length -Activity $Activity -ShowProgress:$ShowProgress
         # Success
     } Finally {
-        # Release the file, the stream, the response and the client
+        # Iterate over the file, the stream, the response and the client; release each
         ForEach ($Disposable in @($OutputStream,$InputStream,$Response,$Client)) {
             # Determine if there is something to release
             If ($null -ne $Disposable) { $Disposable.Dispose() }
@@ -572,23 +590,28 @@ Class OZOLabPrerequisites {
     }
     # METHODS: GetDesktopSids method
     Hidden [String[]] GetDesktopSids() {
-        # Try to read the owner SIDs of the Windows File Explorer processes in this session; only $Env:SystemRoot\explorer.exe counts, so a program named explorer.exe elsewhere can't pose as the desktop; never guess the desktop account
+        # Set up the list of SIDs
         [System.Collections.Generic.List[String]] $Sids = @()
+        # Try to read the owner SIDs of the Windows File Explorer processes in this session; only $Env:SystemRoot\explorer.exe counts, so a program named explorer.exe elsewhere can't pose as the desktop; never guess the desktop account
         Try {
             # Get this session's explorer.exe processes
             [Int32] $SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
             [String] $ExplorerPath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe")
-            # Iterate over them; skip any that isn't Windows' own
+            # Iterate over them
             ForEach ($Explorer in @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)) {
+                # Determine if the process isn't Windows' own explorer.exe; skip it
                 If ([String]::IsNullOrEmpty([String]$Explorer.ExecutablePath) -eq $true -Or [String]::Equals([String]$Explorer.ExecutablePath,$ExplorerPath,[System.StringComparison]::OrdinalIgnoreCase) -eq $false) { continue }
+                # Read the process's owner
                 $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -ErrorAction Stop
                 # Determine if the owner couldn't be read; then the desktop account is unknown
                 If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [OZOLabPrerequisites]::TestSidFormat([String]$Owner.Sid) -eq $false) {
+                    # Owner couldn't be read; return no SIDs
                     return [String[]]@()
                 }
-                # Keep each owner once
+                # Determine if this owner is new; keep each owner once
                 If ($Sids -notcontains [String]$Owner.Sid) { $Sids.Add([String]$Owner.Sid) }
             }
+            # Success
         } Catch {
             # Failure; the desktop account is unknown
             return [String[]]@()
@@ -604,6 +627,7 @@ Class OZOLabPrerequisites {
         [String] $Text = $Account.Trim()
         # Determine if the account is given as .\user; the account lookup doesn't accept .\, so use the computer name
         If ($Text.StartsWith(".\")) {
+            # Account is given as .\user; use the computer name
             $Text = $ComputerName + "\" + $Text.Substring(2)
         }
         # Try to resolve the account to its SID and full name
@@ -902,9 +926,10 @@ Class OZOLabPrerequisites {
         # Set the group's name and SID
         [String] $GroupName = $GroupObject.Name
         [String] $GroupSid = [String]$GroupObject.SID
-        # Try to list the members; Get-LocalGroupMember fails on groups with orphaned SIDs, so fall back to adding and treating "already a member" as success
+        # Set up the member list
         [Boolean] $Listed = $false
         [String[]] $MemberSids = @()
+        # Try to list the members; Get-LocalGroupMember fails on groups with orphaned SIDs, so fall back to adding and treating "already a member" as success
         Try {
             $MemberSids = @(Get-LocalGroupMember -Group $GroupObject -ErrorAction Stop | ForEach-Object { [String]$_.SID })
             $Listed = $true
@@ -1208,6 +1233,7 @@ Class OZOLabPrerequisites {
                     # Mount is missing; it needs creating
                     $Needed.Add("create Mount")
                 }
+                # Iterate over the layout changes still needed; keep each
                 ForEach ($Change in $this.SetLabLayout($LabFullPath,$this.TargetSid,$false)) { $Needed.Add($Change) }
                 # Determine if nothing is needed
                 If ($Needed.Count -eq 0) {
@@ -1377,19 +1403,6 @@ Class OZOLabPrerequisites {
         $this.NewSecureDirectory($MountPath)
         $this.SetAdministratorsOwner($MountPath)
     }
-    # METHODS: EnsureLabAcl method
-    Hidden [Void] EnsureLabAcl([String]$Step,[String]$LabPath) {
-        # Check the folder
-        [String] $Refusal = $this.TestLabAcl($LabPath)
-        # Determine if the folder was refused
-        If ([String]::IsNullOrEmpty($Refusal) -eq $false) {
-            # Folder was refused; record the failure
-            $this.AddResult($Step,"Failed",$Refusal)
-        } Else {
-            # Folder is owned by Administrators or SYSTEM and only administrators and the operator have access, so only they can have created anything inside it; record it as satisfied
-            $this.AddResult($Step,"Satisfied",("'" + $LabPath + "' is complete and only administrators can change it."))
-        }
-    }
     # METHODS: TestLabAcl method
     Hidden [String] TestLabAcl([String]$LabPath) {
         # Set the start and end of the refusal messages
@@ -1452,9 +1465,11 @@ Class OZOLabPrerequisites {
                 # Set the item's kind: the lab folder, one of the Builds folders, or anything else
                 [Boolean] $IsRoot = ($ItemPath -eq $FullPath)
                 [Boolean] $IsBuild = ($Builds -contains $ItemPath)
-                # Read the item's explicit Allow entries; the root's were read above
+                # Start from the lab folder's access list, read above
                 $ItemAcl = $Acl
+                # Determine if the item isn't the lab folder; read its own access list
                 If ($IsRoot -eq $false) { $ItemAcl = Get-Acl -LiteralPath $ItemPath -ErrorAction Stop }
+                # Iterate over the item's explicit Allow entries
                 ForEach ($Rule in [OZOLabPrerequisites]::GetExplicitAllowRules($ItemAcl)) {
                     [String] $Sid = $Rule.IdentityReference.Value
                     [Int64] $Mask = [OZOLabPrerequisites]::GetRightsMask($Rule)
@@ -1470,11 +1485,11 @@ Class OZOLabPrerequisites {
                     }
                     # Determine if the entry is an operator's: a single user account, as -Member accepts, with read and list on the lab folder, or, in a Builds folder, at most read, list and CreateRights on the folder itself and Modify inside it (D22); a group such as Authenticated Users is never an operator
                     If ([String]::IsNullOrEmpty([OZOLabPrerequisites]::TestAllowedSid($Sid,$Sid)) -eq $true -And (($IsRoot -eq $true -And [OZOLabPrerequisites]::TestRightsWithin($Mask,[OZOLabPrerequisites]::ReadRights) -eq $true) -Or ($IsBuild -eq $true -And [OZOLabPrerequisites]::TestBuildRuleWithin($Rule,$Mask) -eq $true))) {
-                        # Operator's entry; keep the SID once
+                        # Operator's entry; determine if its SID is new, and keep it once
                         If ($Operators -notcontains $Sid) { $Operators.Add($Sid) }
                         continue
                     }
-                    # Entry this script never gives; keep the SID once, with the item
+                    # Entry this script never gives; determine if its SID is new, and keep it once with the item
                     If ($Extra.Contains($Sid) -eq $false) { $Extra[$Sid] = $ItemPath }
                 }
             }
@@ -1494,6 +1509,7 @@ Class OZOLabPrerequisites {
                 [String] $Removal = [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid)
                 # Set what follows the removal command: icacls removes all of the account's permissions, and when it is this run's operator, the next run gives back the ones the layout needs
                 [String] $AfterRemoval = ""
+                # Determine if the account is this run's operator; add the rerun
                 If ($Sid -eq $this.TargetSid) { $AfterRemoval = " Then run this script again, which gives " + $Name + " the access it needs." }
                 # Determine if the account is a local administrator, who could change the folder anyway
                 If ($this.TestLocalAdministrator($Sid) -eq $true) {
@@ -1561,7 +1577,7 @@ Class OZOLabPrerequisites {
     static [Int64] GetRightsMask([Object]$Rule) {
         # Read the access mask as an unsigned number; generic rights, which icacls writes on inherit-only entries, read as negative numbers
         [Int64] $Mask = [Int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([Int32]$Rule.FileSystemRights),0)
-        # Map each generic right to the file rights it stands for: GENERIC_ALL, GENERIC_EXECUTE, GENERIC_WRITE and GENERIC_READ
+        # Determine if each generic right is set; map GENERIC_ALL, GENERIC_EXECUTE, GENERIC_WRITE and GENERIC_READ, in that order, to the file rights it stands for
         If (($Mask -band [Int64]268435456) -ne 0) { $Mask = $Mask -bor [Int64]2032127 }
         If (($Mask -band [Int64]536870912) -ne 0) { $Mask = $Mask -bor [Int64]1179808 }
         If (($Mask -band [Int64]1073741824) -ne 0) { $Mask = $Mask -bor [Int64]1179926 }
@@ -1600,6 +1616,7 @@ Class OZOLabPrerequisites {
         [Int64] $SelfMask = 0
         [Int64] $FileMask = 0
         [Int64] $FolderMask = 0
+        # Iterate over the item's explicit Allow entries
         ForEach ($Rule in [OZOLabPrerequisites]::GetExplicitAllowRules($Acl)) {
             # Determine if the entry is for another account
             If ($Rule.IdentityReference.Value -ne $Sid) { continue }
@@ -1666,21 +1683,25 @@ Class OZOLabPrerequisites {
         }
         # Iterate over the Builds folders that exist; a lab folder from an earlier version lacks the Linux ones
         ForEach ($Build in [OZOLabPrerequisites]::GetBuildFolders($Path,$true)) {
+            # Read the folder's access list
             [String] $BuildPath = Join-Path -Path $Path -ChildPath $Build
             $Acl = Get-Acl -LiteralPath $BuildPath -ErrorAction Stop
             [Boolean] $Missing = $false
             # Determine if the operator can't create files and folders in the folder itself, and write its attributes, as File Explorer's New menu needs; no DELETE, so the folder can't be deleted or replaced (turning it into a junction in place is still possible, and is refused by the reparse-point walk in TestLabAcl; D22)
             If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::CreateRights,$true,$false) -eq $false) {
+                # Operator can't; add those rights
                 $Missing = $true
                 $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::CreateRights,"None","None"))
             }
             # Determine if the operator can't modify everything inside
             If ([OZOLabPrerequisites]::TestGrant($Acl,$Sid,[OZOLabPrerequisites]::ModifyRights,$false,$true) -eq $false) {
+                # Operator can't; add Modify inside
                 $Missing = $true
                 $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule($Sid,[OZOLabPrerequisites]::ModifyRights,"ContainerInherit,ObjectInherit","InheritOnly"))
             }
             # Determine if OWNER RIGHTS isn't limited to Modify inside; without it, the owner of a file the operator creates could open up its permissions
             If ([OZOLabPrerequisites]::TestGrant($Acl,"S-1-3-4",[OZOLabPrerequisites]::ModifyRights,$false,$true) -eq $false) {
+                # OWNER RIGHTS isn't limited; limit it to Modify
                 $Missing = $true
                 $Acl.AddAccessRule([OZOLabPrerequisites]::NewAllowRule("S-1-3-4",[OZOLabPrerequisites]::ModifyRights,"ContainerInherit,ObjectInherit","InheritOnly"))
             }
@@ -1787,11 +1808,12 @@ Class OZOLabPrerequisites {
                         $this.InvokeDownload($Uri,$Target,$Sha256)
                         $Downloaded.Add($Name)
                         $Failures.Clear()
+                        # Success; stop at the first URI that works
                         break
-                        # Success
                     } Catch {
                         # Failure; keep the reason, with the URI when there is more than one
                         [String] $Failure = $_.Exception.Message
+                        # Determine if there is more than one URI; name the one that failed
                         If ($Uris.Count -gt 1) { $Failure = "'" + $Uri + "' (" + $Failure + ")" }
                         $Failures.Add($Failure)
                         # Determine if there is another URI to try
@@ -2276,8 +2298,9 @@ Class OZOLabPrerequisites {
     }
     # METHODS: QuoteArgument static method
     static [String] QuoteArgument([String]$Value) {
-        # Iterate over the single-quote characters, including the typographic ones PowerShell also accepts; double each
+        # Set the value to quote
         [String] $Quoted = $Value
+        # Iterate over the single-quote characters, including the typographic ones PowerShell also accepts; double each
         ForEach ($Quote in @([String][Char]0x27,[String][Char]0x2018,[String][Char]0x2019,[String][Char]0x201A,[String][Char]0x201B)) {
             $Quoted = $Quoted.Replace($Quote,($Quote + $Quote))
         }
@@ -2399,38 +2422,50 @@ Class OZOLabPrerequisites {
     Hidden [Void] SaveOperatorCopy([String]$Source,[String]$Destination,[String]$What) {
         # Determine if the operator gave no path
         If ([String]::IsNullOrEmpty($Destination) -eq $true) {
-            # No path; there is nothing to save
+            # No path; return, because there is nothing to save
             return
         }
-        # Try to save the copy; a failure only warns, because the file in the temporary folder has already been used. The copy is made and given its permissions in the temporary folder, which only administrators can change, and then moved; nothing is written through the operator's path, which another account may control (PaulBlart F1)
+        # Try to save the copy, preparing it in the admin-only temporary folder because another account may control the operator's path; a failure only warns, because the original has already been used (PaulBlart F1)
         Try {
+            # Resolve the operator's path to a full one
             [String] $FullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Destination)
-            # Iterate over the destination's folder and every folder above it; refuse a junction or symbolic link (a reparse point), read without following it
+            # Set the folder that will hold the copy
             $Folder = [System.IO.Directory]::GetParent($FullPath)
+            # Iterate over that folder and every folder above it
             While ($null -ne $Folder) {
+                # Determine if the folder is a junction or symbolic link (a reparse point), without following it
                 If (([System.IO.File]::GetAttributes($Folder.FullName) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    # Folder is a reparse point; throw
                     throw ("'" + $Folder.FullName + "' is a junction or symbolic link; give a path in an ordinary folder")
                 }
+                # Go up one folder
                 $Folder = $Folder.Parent
             }
-            # Determine if something is already at the path; replace an ordinary file, as earlier versions did, by deleting its name (which never changes a file a hard link leads to), and refuse anything else
+            # Determine if something is already at the path
             If ([System.IO.File]::Exists($FullPath) -eq $true -Or [System.IO.Directory]::Exists($FullPath) -eq $true) {
+                # Path is taken; determine if it isn't an ordinary file
                 If (([System.IO.File]::GetAttributes($FullPath) -band ([System.IO.FileAttributes]::ReparsePoint -bor [System.IO.FileAttributes]::Directory)) -ne 0) {
+                    # Path isn't an ordinary file; throw
                     throw ("'" + $FullPath + "' is a folder, junction or symbolic link")
                 }
+                # Path is an ordinary file; delete its name, as earlier versions did, which never changes a file that a hard link leads to
                 [System.IO.File]::Delete($FullPath)
             }
-            # Copy into the temporary folder under a new name, and give the copy full control for the operator, Administrators and SYSTEM, nothing inherited
+            # Copy the file into the temporary folder under a new name
             [String] $Staged = Join-Path -Path $this.GetTempDirectory() -ChildPath ("copy-" + [Guid]::NewGuid().Guid + ".partial")
             [System.IO.File]::Copy($Source,$Staged,$false)
+            # Build an access list for the copy that inherits nothing
             $Security = New-Object -TypeName System.Security.AccessControl.FileSecurity
             $Security.SetAccessRuleProtection($true,$false)
+            # Iterate over the operator, Administrators and SYSTEM; give each full control
             ForEach ($Sid in @(@($this.TargetSid,"S-1-5-32-544","S-1-5-18") | Where-Object { [String]::IsNullOrEmpty($_) -eq $false } | Select-Object -Unique)) {
                 $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid),"FullControl","Allow"))
             }
+            # Apply the access list before the copy leaves the temporary folder
             Set-Acl -LiteralPath $Staged -AclObject $Security -Confirm:$false -ErrorAction Stop
-            # Move it into place with .NET, which fails rather than replace anything that appeared at the path meanwhile
+            # Move the copy into place with .NET, which fails rather than replace anything that appeared at the path meanwhile
             [System.IO.File]::Move($Staged,$FullPath)
+            # Log the saved copy
             $this.ozoLogger.Write(("Saved a copy of the " + $What + " at '" + $Destination + "'."),"Information")
             # Success
         } Catch {

@@ -19,4 +19,4 @@ This script prepares a host for a disposable test lab. Some of what it sets up i
 - **The lab's passwords are published on purpose.** Use the lab only on an isolated, disposable network: never connect its switch to your LAN or expose it with port forwarding, and never reuse these passwords or the lab VMs for anything real.
 - **Lab VMs can reach your local network through NAT,** with the host's IP address, so treat them as untrusted, and don't rely on the host's address to protect anything on your LAN.
 
-A way around one of these safeguards is still worth reporting: for example, a way to make the script run an installer that isn't Microsoft's, to expand a release archive it didn't pin, or to write into the lab folder as a non-administrator other than through the race above.
+A way around one of these safeguards is still worth reporting: for example, a way to make the script run an installer that isn't Microsoft's, to expand a release archive it didn't pin, or to write into the lab folder as anyone but an administrator or the operator (who may change files in `Builds`), other than through the race above.

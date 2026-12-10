@@ -25,7 +25,8 @@ They're in git history if needed.
   `#Requires` and mock every OZO function. After Contesta's audit fixes
   (Pshelly, 2026-12-05): still 308/308 on all three, exit 0. After the
   follow-ups from Contesta's notes (Pshelly, 2026-12-05): still 308/308 on
-  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes.
+  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes. **Verified** 2026-12-10 (Pshelly, after Contesta's findings): 446/446 on 7 and 5.1, exit 0; PSSA 0.
+- **`$script:` inside a mock body or filter is the script under test's scope,** so a test's own `$script:` variable isn't set there (StrictMode throws). `$script:LabPath` only works because the script has a parameter of that name. Pass values through `Get-OZOTestState`. **Verified** 2026-12-10.
 - General PowerShell and Pester pitfalls, including how to start the 5.1 run correctly, are in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` (moved there 2026-12-05). Only this project's specifics stay here.
 - The help-text tests match **key phrases**, not whole sentences (for example
   each refused RID). Where two words must belong together they're tied
@@ -62,7 +63,7 @@ They're in git history if needed.
   `-RunAsAdministrator` (`ozo-lab-implement-prerequisites.ps1:1-3`).
   **Verified**.
 - **Release pin:** `-LabReleaseCommit` defaults to `SET-AT-RELEASE`
-  (`:135-136`, `# RELEASE STEP:` comment). Until it's replaced with the
+  (`# RELEASE STEP:` comment in the `Param` block). Until it's replaced with the
   OZO-Lab v2.0.0 commit SHA, every real `-Customization` run fails at
   LabResources, on purpose (D13). **Verified** (reading).
 - **Downloads (D15):** the ADK installer, the release zip and the
@@ -131,14 +132,14 @@ to scan for control characters after a scripted edit is in the global
 - The Live AfterAll removes junctions non-recursively first, and the
   reparse-point walk stops at the first match (`Select-Object -First 1`),
   which is its only protection on 5.1. **Inferred**.
-- The script sets `$ProgressPreference = "SilentlyContinue"` (`:1884`).
+- The script sets `$ProgressPreference = "SilentlyContinue"` (in `# MAIN`).
   **Verified** (reading).
 
 ## Hypotheses to test
 
 - Windows applies the owner in the security descriptor at creation, so a
   new folder is owned by Administrators. If so, drop `CurrentUserSid` from
-  the post-check (`:1768`). **Hypothesis**: Live test `:72`, elevated.
+  the post-check (in `NewSecureDirectory`). **Hypothesis**: Live test `:72`, elevated.
 - A DISM image left mounted under `Mount` shows real junctions, which is
   why `Mount` isn't searched. **Hypothesis** (Pshelly is confident; not seen
   on a real mount).
@@ -148,7 +149,7 @@ to scan for control characters after a scripted edit is in the global
 - **An existing lab folder skips the download.** If `-LabPath` (default
   `C:\ozo-lab`) exists, `-Customization` checks only that it's complete and
   admin-only, and never downloads or checks the commit pin
-  (`ozo-lab-implement-prerequisites.ps1:948-958`). Complete means
+  (`StepLabResources`). Complete means
   `Builds\Windows Client`, `Builds\Windows Server`, `WIM\Windows Client`,
   `WIM\Windows Server` and `ISO` exist (`GetMissingLabItems`). A missing
   `Mount` alone isn't a failure (D19, 2026-12-07): after the folder passes

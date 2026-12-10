@@ -1,12 +1,12 @@
 # OZO Lab Implement Prerequisites
 
 ## Description
-This script prepares a Windows Hyper-V host for the One Zero One (OZO) Lab, a disposable Active Directory test lab that runs on Hyper-V. The [OZO Lab series](https://onezeroone.dev/ozo-lab-part-i-introduction/) explains the lab step by step; this script automates two of its steps. It's for anyone building the lab, whether you're learning Windows administration or testing against a real domain.
+This script prepares a Windows Hyper-V host for the One Zero One (OZO) Lab, a set of disposable test VMs (virtual machines) on Hyper-V. There are two labs, and you can build either or both: an Active Directory lab (a Windows Server domain controller and a Windows 11 client) and a Linux lab (AlmaLinux and Debian). The [OZO Lab series](https://onezeroone.dev/ozo-lab-part-i-introduction/) explains the lab step by step; this script automates two of its steps. It's for anyone building the lab, whether you're learning Windows or Linux administration or testing against real servers.
 
 Building the lab has two roles, which can be different people on different computers:
 
 - **The customization operator** builds the custom installer ISOs once, and keeps them or hands them to installation operators in the same organisation.
-- **The installation operator** takes those ISOs and builds the lab VMs (virtual machines) from them: the Active Directory lab, the Linux lab or both. Any number of people can start here, without doing the customization themselves.
+- **The installation operator** takes those ISOs and builds the lab VMs from them: the Active Directory lab, the Linux lab or both. Any number of people can start here, without doing the customization themselves.
 
 The script has one mode for each role. Choose `-Customization` or `-Installation`; you can't use both at once. Each mode's section below stands on its own, so start at the one for your role:
 
@@ -21,7 +21,7 @@ This script replaces `ozo-ad-lab-implement-customization-prerequisites` and `ozo
 - A computer that can run Hyper-V: Windows 10 or 11 Pro, Enterprise or Education, with virtualization turned on in the firmware. Windows Server is also supported, but hasn't been tested yet; see [Windows Server hosts](#windows-server-hosts).
 - Windows PowerShell 5.1 or PowerShell 7, run as Administrator, in a session that a person is signed in to (not a scheduled task or a service).
 - The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.9.1 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.2.1 or later.
-- For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools, two Windows evaluation ISOs and two Linux ISOs, which together are several gigabytes.
+- For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools, two Windows evaluation ISOs (disc images) and two Linux ISOs, which together are several gigabytes.
 
 ## Installing the script
 This script is published to the [PowerShell Gallery](https://learn.microsoft.com/powershell/gallery/overview). In an Administrator PowerShell session, run:
@@ -47,6 +47,8 @@ In this order, the customization mode:
 6. downloads the AlmaLinux 10.3 and Debian 13.8.0 ISOs for the Linux lab into the same folder, and checks their SHA-256 hashes;
 7. creates the lab network (see [The lab network](#the-lab-network)).
 
+The customization mode always prepares for both labs, so it downloads the Windows ISOs even if you want only the Linux lab. That leaves you ready to build the other lab later; you choose which ISOs to build in the next step.
+
 The downloads come before the restart, so the restart is the last thing you wait for.
 
 ### Run it
@@ -57,16 +59,20 @@ ozo-lab-implement-prerequisites -Customization
 If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied".
 
 ### Hand over the custom ISOs
-Next, run [ozo-lab-customize-isos](https://github.com/onezeroone-dev/OZO-Lab-Customize-ISOs) to build the custom ISOs, as described in [OZO Lab Part II: Customize the Installer ISOs](https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/). It saves them in your *Downloads* folder:
+Next, run [ozo-lab-customize-isos](https://github.com/onezeroone-dev/OZO-Lab-Customize-ISOs) to build the custom ISOs, as described in [OZO Lab Part II: Customize the Installer ISOs](https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/). Add `-AD` or `-Linux` to build only one lab's ISOs. It saves them in your *Downloads* folder:
 
 - `OZO-AD-Lab-Windows-Client.iso`
 - `OZO-AD-Lab-Windows-Server.iso`
 - `OZO-Linux-Lab-AlmaLinux.iso`
 - `OZO-Linux-Lab-Debian.iso`
 
-These files are the hand-over. Give them to whoever installs the lab, or keep them if you'll install it yourself. The installation operator needs nothing else from you: not the ADK, not `C:\ozo-lab`, and not the evaluation ISOs.
+The ISOs you built are the hand-over. Give them to whoever installs the lab, or keep them if you'll install it yourself. The installation operator needs nothing else from you: not the ADK, not `C:\ozo-lab`, and not the original ISOs.
+
+**Warn them that the ISOs erase the first disk of any computer they boot, without asking.** They're only for the lab VMs, never for a physical computer.
 
 The Windows ISOs contain Microsoft's evaluation software, so Microsoft's licence terms for it apply. Hand them only to people building the lab for the same organisation as you; anyone else should download the evaluation ISOs and build their own. Don't publish them.
+
+If you added your SSH key to the Linux ISOs with `ozo-lab-customize-isos -PublicKeyPath`, don't hand those ISOs out: your key would control every VM built from them.
 
 ## Installation mode
 This section is for the installation operator: the person who builds the lab VMs from the custom ISOs. You don't need to have run the customization mode.
@@ -148,16 +154,16 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 |`FeatureName`|Both|Specifies the Windows optional feature to enable. On Windows Server, the default is the `Hyper-V` role.|`Microsoft-Hyper-V-All`|
 |`InternalIP`|Both|Specifies the host's address on the lab network.|`172.16.1.1`|
 |`InternalSwitchName`|Both|Specifies the name of the internal Hyper-V switch for the lab network. The alias is `HyperVSwitch`. A name you give is used exactly, without the fallback to `OZO AD Lab NAT`.|`OZO Lab NAT`, or an existing `OZO AD Lab NAT`|
-|`LocalGroup`|Both|Specifies the local group to add the account to, by SID or name.|`S-1-5-32-578` (Hyper-V Administrators, in any Windows language)|
+|`LocalGroup`|Both|Specifies the local group to add the account to, by security identifier (SID) or name.|`S-1-5-32-578` (Hyper-V Administrators, in any Windows language)|
 |`Member`|Both|Specifies the account to add to the Hyper-V Administrators group, as `DOMAIN\user`, `COMPUTER\user`, `.\user` or a SID. The alias is `Account`. See [Choosing the account](#choosing-the-account).|The account running the script|
 |`PrefixLength`|Both|Specifies the prefix length of the lab network.|`24`|
 |`Subnet`|Both|Specifies the lab network's address.|`172.16.1.0`|
 |`OscdimgExePath`|Customization|Specifies the path to `oscdimg.exe` from the Windows ADK Deployment Tools.|The standard ADK installation path|
 |`SimExePath`|Customization|Specifies the path to `imgmgr.exe` (Windows System Image Manager) from the Windows ADK Deployment Tools.|The standard ADK installation path|
 |`WinAdkFileUri`|Customization|Specifies the URI of the Windows ADK installer.|`https://go.microsoft.com/fwlink/?linkid=2289980`|
-|`WinAdkPath`|Customization|Specifies where to save the Windows ADK installer. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.|No copy; the installer is used in a new temporary folder, removed when the script ends|
+|`WinAdkPath`|Customization|Specifies where to save the Windows ADK installer. The path only receives a copy for you to keep; see [Downloads](#downloads).|No copy; the installer is used in a new temporary folder, removed when the script ends|
 |`LabPath`|Customization|Specifies the folder for the OZO Lab release. The alias is `OZOADLabPath`.|`$Env:SystemDrive\ozo-lab`|
-|`LabZipPath`|Customization|Specifies where to save the OZO Lab release archive while it is extracted. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns. The alias is `OZOADLabZipPath`.|No copy; the archive is used in a new temporary folder, removed when the script ends|
+|`LabZipPath`|Customization|Specifies where to save the OZO Lab release archive while it is extracted. The path only receives a copy for you to keep; see [Downloads](#downloads). The alias is `OZOADLabZipPath`.|No copy; the archive is used in a new temporary folder, removed when the script ends|
 |`LabReleaseUri`|Customization|Specifies the GitHub API URI of the OZO Lab release to download. The alias is `OZOADLabZipUri`.|The release this version of the script was tested with (`v2.0.0`)|
 |`LabReleaseCommit`|Customization|Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. If you change `-LabReleaseUri`, give the matching commit too.|The commit of the tested release|
 |`EvaluationISOs`|Customization|Specifies the evaluation ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a URI, or a hashtable with the keys `Uri` and `Sha256`.|Windows 11 Enterprise and Windows Server 2025 evaluation, build 26100.1742, with their SHA-256 hashes|
@@ -172,7 +178,7 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 ozo-lab-implement-prerequisites -Customization
 ```
 
-This command prepares the host for the customization operator: Hyper-V, the ADK Deployment Tools, the OZO Lab release in `C:\ozo-lab`, the evaluation ISOs and the lab network.
+This command prepares the host for the customization operator: Hyper-V, the ADK Deployment Tools, the OZO Lab release in `C:\ozo-lab`, the evaluation ISOs, the Linux ISOs and the lab network.
 
 ### Example 2: Prepare a host to install the lab
 ```powershell
@@ -186,7 +192,7 @@ This command prepares the host for the installation operator, with the custom IS
 ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Windows-Client.iso","D:\ISO\OZO-AD-Lab-Windows-Server.iso"
 ```
 
-This command prepares the host with the custom ISOs in `D:\ISO`.
+This command prepares the host with the Active Directory lab's custom ISOs in `D:\ISO`. The script checks only those two.
 
 ### Example 4: Add a named account to Hyper-V Administrators
 ```powershell
@@ -263,24 +269,49 @@ The script can't tell a domain or Microsoft Entra ID group from a user, so don't
 ## The lab folder and downloads
 The customization mode extracts the OZO Lab release to `C:\ozo-lab` (or `-LabPath`) and creates that folder so that only administrators can change it, with one exception for the *operator*: the account added to the Hyper-V Administrators group, who customizes the lab. The ISO customization reads its files from there and mounts Windows images in it, which is why it must be protected.
 
+### Who can use the folder
 |Folder|Operator|
 |------|--------|
 |`C:\ozo-lab` and everything in it, unless listed below|Read and list|
 |`Builds\Windows Client`, `Builds\Windows Server`, `Builds\AlmaLinux`, `Builds\Debian`|Edit, create and delete the files and folders inside; can't delete or replace the four folders themselves|
-|`ISO`, `WIM`|Read and list. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM.|
+|`ISO`, `WIM`|Read and list. Run Windows System Image Manager as Administrator, because it writes its catalog next to the Windows image (WIM) file.|
 |`Mount`|No access (administrators only)|
 
 Files the operator creates in `Builds` can't have their permissions changed, even by the operator (an OWNER RIGHTS entry limits the owner to Modify). `ozo-lab-customize-isos` never writes into `Builds`: it builds from an administrators-only copy.
 
-If the folder already exists, the script keeps it only if it's complete, owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond those in the table. A folder that only administrators can read, as earlier versions of this script created it, gets the operator's access added. The folder has one operator: if it was set up for another account, the script stops and names both accounts, so you can run it again with `-Member` set to the first account, or remove that account's permissions. If any account, the operator included, has permissions the script doesn't give (for example, permission to delete `Builds\Windows Client` itself), the script stops and shows the command that removes them, for example `icacls "C:\ozo-lab" /remove:g *S-1-5-21-...-1001 /T /C`; if that account is a local administrator, who could change the folder anyway, the script only warns. The command removes all of that account's permissions, so if it's the operator's, run the script again afterwards to give back the access in the table. If only the empty `Mount` folder is missing (Git doesn't keep empty folders, so a copy made from the OZO Lab repository lacks it), the script creates it inside the folder, for administrators only, once these checks pass; `Builds\AlmaLinux` and `Builds\Debian`, which a lab folder from an earlier version lacks, only get a warning; any other missing item still stops the script. It also refuses a folder that is a junction or symbolic link, or holds one anywhere inside it (the folders in `Builds` included), because such a link could lead anywhere on the computer and the OZO Lab release never contains one. The `Mount` folder is checked but not searched inside, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own. If the folder appears while the release is downloading, the script stops rather than move the release inside it. An older `C:\ozo-ad-lab` folder from an earlier version of the lab isn't used or changed; the script reminds you to remove it when you no longer need it.
+### If the folder already exists
+The script keeps an existing folder only if it's all of these:
 
+- complete, apart from the missing folders described below;
+- owned by Administrators or SYSTEM;
+- closed to permissions inherited from the folder above it;
+- free of any permissions beyond those in the table;
+- an ordinary folder, with no junction or symbolic link anywhere inside it.
+
+Otherwise the script stops and says why. These are the cases you might meet:
+
+- **Only administrators can read the folder,** as earlier versions of this script created it. The script adds the operator's access.
+- **The folder was set up for another account.** A folder has one operator, so the script stops and names both accounts. Run it again with `-Member` set to the first account, or remove that account's permissions.
+- **An account has permissions the script doesn't give,** for example permission to delete `Builds\Windows Client` itself. The script stops and shows the command that removes them, such as `icacls "C:\ozo-lab" /remove:g *S-1-5-21-...-1001 /T /C`. The command removes all of that account's permissions, so if the account is the operator's, run the script again afterwards to give back the access in the table. If the account is a local administrator, who could change the folder anyway, the script only warns.
+- **Only the empty `Mount` folder is missing.** Git doesn't keep empty folders, so a copy made from the OZO Lab repository lacks it. Once the other checks pass, the script creates it, for administrators only.
+- **`Builds\AlmaLinux` or `Builds\Debian` is missing,** as in a lab folder from an earlier version. The script only warns. Any other missing item stops it.
+- **The folder is a junction or symbolic link, or holds one,** including in `Builds`. The script stops, because such a link could lead anywhere on the computer, and the OZO Lab release never contains one. `Mount` itself is checked but not searched inside, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+- **The folder appears while the release is downloading.** The script stops rather than move the release inside it.
+
+An older `C:\ozo-ad-lab` folder from an earlier version of the lab isn't used or changed; the script reminds you to remove it when you no longer need it.
+
+### Downloads
 The script checks what it downloads before using it:
 
 - **Downloads in progress** are saved under a `.partial` name, so an interrupted download is never mistaken for a complete one. Each download shows a progress bar, except in a PowerShell session started with `-NonInteractive`; the progress isn't logged.
-- **Temporary files** go in a new folder under `%TEMP%` that only administrators can change from the moment it's created, and the script removes that folder when it ends. The ADK installer and the release archive are always downloaded, checked and used there. If you pass `-WinAdkPath` or `-LabZipPath`, the script also saves a copy at that path for you to keep, and never reads it; if the copy can't be saved, the script only warns.
-- **The Windows ADK installer** is run only if its Authenticode signature is valid, it's signed by Microsoft Corporation, and its product name is "Windows Assessment and Deployment Kit". The script installs only the Deployment Tools, silently, and waits up to 30 minutes for it. Because the installation is silent, you don't see the ADK's licence terms; by running the customization mode, you accept them. Microsoft shows the terms only in the ADK installer, not on the [Windows ADK download page](https://learn.microsoft.com/windows-hardware/get-started/adk-install): to read them first, download the installer from that page and run it yourself as far as its licence page. Once the ADK is installed, they're in `C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Docs\Eula`. The terms don't allow you to share, publish or distribute the ADK, so keep any copy of the installer that you save with `-WinAdkPath` for your own use.
-- **The OZO Lab release** is pinned to the release that this version of the script was tested with, and to that release's commit (`-LabReleaseCommit`); an archive from any other commit is refused.
-- **The evaluation ISOs** are Microsoft evaluation software, under Microsoft's licence terms; the [OZO Lab README](https://github.com/onezeroone-dev/OZO-Lab#license) says what those terms cover. They must match their pinned SHA-256 hashes. A download that doesn't match is deleted. An ISO already in the folder is checked on every run, which takes about a minute per ISO; if it doesn't match, the step fails and the file is kept, so you can decide what to do with it. If another program has the ISO open, the step fails and asks you to close that program.
+- **Temporary files** go in a new folder under `%TEMP%` that only administrators can change from the moment it's created, and the script removes that folder when it ends. The ADK installer and the release archive are always downloaded, checked and used there.
+- **Copies for you to keep:** if you pass `-WinAdkPath` or `-LabZipPath`, the script also saves a copy at that path, and never reads it. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
+- **The Windows ADK installer** is run only if its Authenticode signature is valid, it's signed by Microsoft Corporation, and its product name is "Windows Assessment and Deployment Kit". The script installs only the Deployment Tools, silently, and waits up to 30 minutes for it.
+- **The ADK's licence terms:** because the installation is silent, you don't see the ADK's licence terms; by running the customization mode, you accept them. Microsoft shows the terms only in the ADK installer, not on the [Windows ADK download page](https://learn.microsoft.com/windows-hardware/get-started/adk-install): to read them first, download the installer from that page and run it yourself as far as its licence page. Once the ADK is installed, they're in `C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Docs\Eula`. The terms don't allow you to share, publish or distribute the ADK, so keep any copy of the installer that you save with `-WinAdkPath` for your own use.
+- **The OZO Lab release** is pinned to the release that this version of the script was tested with, and to that release's commit, its exact version in Git (`-LabReleaseCommit`); an archive from any other commit is refused.
+- **The evaluation ISOs** are Microsoft evaluation software, under Microsoft's licence terms; the [OZO Lab README](https://github.com/onezeroone-dev/OZO-Lab#license) says what those terms cover.
+- **The Linux ISOs** come from AlmaLinux and Debian. Each has a second address, which the script tries if the first one fails, because the distributions move older versions to an archive.
+- **All four ISOs** must match their pinned SHA-256 hashes. A download that doesn't match is deleted. An ISO already in the folder is checked on every run, which takes about a minute for a Windows ISO; if it doesn't match, the step fails and the file is kept, so you can decide what to do with it. If another program has the ISO open, the step fails and asks you to close that program.
 - **A folder with a downloaded file's name** stops the download step; the script never puts the file inside that folder.
 
 ## The lab network
@@ -347,10 +378,11 @@ pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
 ```
 
-Then run them once more in PowerShell 7 started with `-NonInteractive`. This run proves the script behaves when no one can answer a prompt: in a non-interactive session, a prompt that got past the test doubles fails the run instead of waiting for an answer.
+Then run them again in both, started with `-NonInteractive`. These runs prove the script behaves when no one can answer a prompt: in a non-interactive session, a prompt that got past the test doubles fails the run instead of waiting for an answer.
 
 ```powershell
 pwsh -NoProfile -NonInteractive -File .\Tests\Invoke-UnitTests.ps1
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
 ```
 
 The test script exits with `0` only when the whole run passed. Otherwise it exits with the number of failed tests, test files and setup blocks (at least `1`), so a test file that fails to load also fails the run. It writes a warning for each skipped test; skipped tests don't change the exit code. In an elevated session, it refuses to run and exits with `1`. Add `-Output Detailed` to list every test. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` installs it beside the Pester 3.4.0 that ships with Windows.
@@ -362,7 +394,15 @@ Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
 ```
 
 ### Live tests
-The live tests in `Tests\Live` check what the test doubles can't, on a real disk: the administrators-only permissions and owner of a new folder; that an existing lab folder is trusted or refused correctly, including one owned by the running account, one that other accounts can change, one that holds a junction, one that is a junction, and one with a junction directly under `Mount`, which is accepted because `Mount` is checked but not searched; and the ADK installer check against real Microsoft downloads. They need an elevated session and the OZO 1.9.1 and OZOLogger 1.2.1 modules, and you opt in by setting `OZO_LIVE_TESTS` to `1`. They create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
+The live tests in `Tests\Live` check what the test doubles can't, on a real disk:
+
+- the administrators-only permissions and owner of a new folder;
+- the operator's access to a lab folder;
+- that an existing lab folder is trusted when it should be, including one with a junction directly under `Mount`, which is checked but not searched;
+- that a lab folder is refused when the running account owns it, other accounts can change it, it holds a junction, or it is one;
+- the ADK installer check, against real Microsoft downloads.
+
+They need an elevated session and the OZO 1.9.1 and OZOLogger 1.2.1 modules, and you opt in by setting `OZO_LIVE_TESTS` to `1`. The tests create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
 
 To run the folder tests only:
 
@@ -388,7 +428,7 @@ Copyright (C) 2025-2026 Andy Lievertz.
 This script is free software, released under the [GNU General Public License, version 2 only (GPL-2.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 11 and 12 of the licence.
 
 ## Trademarks
-Active Directory, Hyper-V, Microsoft Entra ID, PowerShell, Windows and Windows Server are trademarks of the Microsoft group of companies. GitHub is a trademark of GitHub, Inc. Claude and Claude Code are trademarks of Anthropic. This project isn't affiliated with, sponsored by or endorsed by any of these organisations; their names are used only to identify the software that the script works with or was built with.
+AlmaLinux is a trademark of the AlmaLinux OS Foundation. Debian is a registered trademark owned by Software in the Public Interest, Inc. Linux is the registered trademark of Linus Torvalds in the U.S. and other countries. Active Directory, Hyper-V, Microsoft Entra ID, PowerShell, Windows and Windows Server are trademarks of the Microsoft group of companies. GitHub is a trademark of GitHub, Inc. Claude and Claude Code are trademarks of Anthropic. This project isn't affiliated with, sponsored by or endorsed by any of these organisations; their names are used only to identify the software that the script works with or was built with.
 
 ## Acknowledgements
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.

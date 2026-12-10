@@ -707,6 +707,12 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Message | Should -Match "exit code 1603"
         }
+        It "fails on a negative installer exit code, as an HRESULT reads" {
+            (Get-OZOTestState).AdkExitCode = -2147023294
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Failed"
+            (Get-Step $Run "ADK").Message | Should -Match "failed with exit code -2147023294"
+        }
         It "reports a restart when the installer exits with 3010" {
             (Get-OZOTestState).AdkExitCode = 3010
             $Run = Invoke-Run -Parameters $script:Parameters
@@ -838,7 +844,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Message | Should -Match "\(S-1-5-11\) has permissions on"
             Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
         }
-        It "trusts a folder owned by Administrators with an admin-only ACL without walking it, because only administrators can have created anything inside" {
+        It "doesn't check who owns an item inside a trusted admin-only folder, because only administrators can have made another account its owner (D12)" {
             $null = Invoke-Run -Parameters $script:Parameters
             (Get-OZOTestState).Owners[(Join-Path -Path $script:LabPath -ChildPath "ISO")] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             $Run = Invoke-Run -Parameters $script:Parameters
@@ -885,6 +891,67 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             [System.IO.Directory]::Delete($Link)
+        }
+        It "refuses a lab folder that holds a hidden junction at <Item>" -ForEach @(
+            @{ Item = "Builds\Windows Client\OZO AD Lab\link" }
+            @{ Item = "link" }
+        ) {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path $script:LabPath -ChildPath $Item
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            [System.IO.File]::SetAttributes($Link, ([System.IO.File]::GetAttributes($Link) -bor [System.IO.FileAttributes]::Hidden))
+            # Make sure the junction itself is hidden, or a listing without -Force would find it
+            [System.IO.File]::GetAttributes($Link).HasFlag(([System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::ReparsePoint)) | Should -BeTrue
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
+            [System.IO.Directory]::Delete($Link)
+        }
+        It "refuses a lab folder when it can't read the permissions of an item in it" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Mock -CommandName Get-Acl -MockWith { throw "Injected Get-Acl failure" } -ParameterFilter { $LiteralPath -eq ((Get-OZOTestState).Root + "\ozo-lab\ISO") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Unable to check '" + $script:LabPath + "' (Injected Get-Acl failure)"))
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Skipped"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails, and creates no lab folder, when the new staging folder <Problem>" -ForEach @(
+            @{ Problem = "is owned by another account"; OwnerSid = "S-1-5-11"; Loose = $false }
+            @{ Problem = "can be changed by another account"; OwnerSid = "S-1-5-32-544"; Loose = $true }
+        ) {
+            # Keep what the fake Get-Acl returns for the staging folder in the fake host, because $script: in a mock is the script under test's scope
+            $Acl = New-OZOTestAdminOnlyAcl
+            If ($Loose -eq $true) { $Acl = New-OZOTestLooseAcl }
+            $Acl.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $OwnerSid))
+            Get-OZOTestState | Add-Member -MemberType NoteProperty -Name StagingAcl -Value $Acl
+            Mock -CommandName Get-Acl -MockWith { (Get-OZOTestState).StagingAcl } -ParameterFilter { $LiteralPath -like ((Get-OZOTestState).Root + "\ozo-lab.*.partial") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "was created or changed by another account"
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails, and creates no lab folder, when a hidden file appears in the new staging folder while it is being created" {
+            # The fake Get-Acl also plants the file, as another process could between the folder's creation and the script's check that it is empty
+            Mock -CommandName Get-Acl -MockWith {
+                $Planted = Join-Path -Path $LiteralPath -ChildPath "planted.txt"
+                If ([System.IO.File]::Exists($Planted) -eq $false) {
+                    [System.IO.File]::WriteAllText($Planted, "planted")
+                    [System.IO.File]::SetAttributes($Planted, [System.IO.FileAttributes]::Hidden)
+                }
+                $Security = New-OZOTestAdminOnlyAcl
+                $Security.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-32-544"))
+                $Security
+            } -ParameterFilter { $LiteralPath -like ((Get-OZOTestState).Root + "\ozo-lab.*.partial") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match "was changed by another process"
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+            $Run.ExitCode | Should -Be 1
         }
         It "refuses a Mount folder that is itself a junction (PaulBlart step 4 C)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1192,7 +1259,7 @@ Describe "ozo-lab-implement-prerequisites" {
             ($Grant.Files -band $script:Modify) | Should -Be $script:Modify
             ($Grant.Folders -band $script:Modify) | Should -Be $script:Modify
             (($Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Modify -bor 0x100000))) | Should -Be 0
-            # This operator isn't a local administrator, so a rerun refuses anything beyond the layout
+            # This operator isn't a local administrator, so a rerun would refuse any permission beyond the layout; Satisfied shows there are none
             $Rerun = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Rerun "LabResources").Status | Should -Be "Satisfied"
         }
@@ -1282,6 +1349,15 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("Remove them with: icacls """ + $script:LabPath + """ /remove:g *S-1-5-32-545 /T /C"))
             (Get-Step $Run "LabResources").Message | Should -Not -Match "Remove '"
             Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $Item }
+        }
+        It "refuses an extra permission when the Administrators group can't be listed, because the account may not be an administrator" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Item = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client\OZO AD Lab"
+            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid "S-1-5-32-545"
+            (Get-OZOTestState).AdminListFails = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-5-32-545) has permissions on '" + $Item + "' that this script doesn't give"))
         }
         It "accepts an extra permission for a local administrator, with a warning and the icacls command" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1977,6 +2053,13 @@ Describe "OZOLabPrerequisites static methods" {
             @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Expected = "SET-AT-RELEASE"; Ok = $false }
             @{ Folder = "onezeroone-dev-OZO-Lab-0123abc"; Expected = "0123ab"; Ok = $false }
             @{ Folder = "onezeroone-dev-Other-0123abc"; Expected = "0123abc"; Ok = $false }
+            @{ Folder = "evil-onezeroone-dev-OZO-Lab-0123abc"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "evil-OZO-Lab-0123abc"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Evil-Lab-0123abc"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abcX"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-123abcd"; Expected = "0123abcdef0123abcdef0123abcdef0123abcdef"; Ok = $false }
+            @{ Folder = "onezeroone-dev-OZO-Lab-0123abcdef"; Expected = "0123abc999"; Ok = $false }
         ) {
             ([String]::IsNullOrEmpty($script:Class::TestReleaseCommit($Folder, $Expected))) | Should -Be $Ok
         }
@@ -2002,6 +2085,28 @@ Describe "OZOLabPrerequisites static methods" {
             ForEach ($Rule in $Rules) { "$($Rule.FileSystemRights)" | Should -Be "FullControl" }
             $script:Class::TestAdminOnlyAcl($Security) | Should -BeTrue
         }
+        It "gives both accounts full control of everything inside as well, so files created there aren't left with no permissions" {
+            $Rules = @($script:Class::NewAdminOnlySecurity().GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+            $Rules.Count | Should -Be 2
+            ForEach ($Rule in $Rules) {
+                # 3 is ContainerInherit and ObjectInherit; 0 is no propagation limit, so the entry applies to the folder and all the way down
+                [Int32]$Rule.InheritanceFlags | Should -Be 3 -Because $Rule.IdentityReference.Value
+                [Int32]$Rule.PropagationFlags | Should -Be 0 -Because $Rule.IdentityReference.Value
+                "$($Rule.FileSystemRights)" | Should -Be "FullControl" -Because $Rule.IdentityReference.Value
+            }
+        }
+        It "trusts <Name> as an owner: <Trusted>" -ForEach @(
+            @{ Name = "Administrators"; OwnerSid = "S-1-5-32-544"; Trusted = $true }
+            @{ Name = "SYSTEM"; OwnerSid = "S-1-5-18"; Trusted = $true }
+            @{ Name = "Users"; OwnerSid = "S-1-5-32-545"; Trusted = $false }
+            @{ Name = "Authenticated Users"; OwnerSid = "S-1-5-11"; Trusted = $false }
+            @{ Name = "Everyone"; OwnerSid = "S-1-1-0"; Trusted = $false }
+            @{ Name = "the account running the tests"; OwnerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Trusted = $false }
+        ) {
+            $Acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $Acl.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $OwnerSid))
+            $script:Class::TestTrustedOwner($Acl) | Should -Be $Trusted
+        }
         It "rejects an ACL that inherits or names another user" {
             $Inherits = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
             $script:Class::TestAdminOnlyAcl($Inherits) | Should -BeFalse
@@ -2023,17 +2128,21 @@ Describe "OZOLabPrerequisites static methods" {
             }
         }
         It "maps generic rights, which icacls writes on inherit-only entries, to file rights" {
-            # Build the entries from SDDL, as Windows stores them, because the FileSystemAccessRule constructor refuses generic bits: GENERIC_READ and GENERIC_EXECUTE (icacls (OI)(CI)(IO)(RX)) and GENERIC_ALL
+            # Build the entries from SDDL, as Windows stores them, because the FileSystemAccessRule constructor refuses generic bits: GENERIC_READ and GENERIC_EXECUTE (icacls (OI)(CI)(IO)(RX)), GENERIC_ALL and GENERIC_WRITE
             $Acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-            $Acl.SetSecurityDescriptorSddlForm(("D:P(A;OICIIO;GRGX;;;" + $script:Sid + ")(A;OICIIO;GA;;;S-1-5-32-545)"), [System.Security.AccessControl.AccessControlSections]::Access)
+            $Acl.SetSecurityDescriptorSddlForm(("D:P(A;OICIIO;GRGX;;;" + $script:Sid + ")(A;OICIIO;GA;;;S-1-5-32-545)(A;OICIIO;GW;;;S-1-5-11)"), [System.Security.AccessControl.AccessControlSections]::Access)
             $Rules = @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))
-            $Rules.Count | Should -Be 2
+            $Rules.Count | Should -Be 3
             $Mask = $script:Class::GetRightsMask(($Rules | Where-Object { $_.IdentityReference.Value -eq $script:Sid }))
             $script:Class::TestRightsWithin($Mask, $script:Class::ReadRights) | Should -BeTrue
             ($Mask -band [Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute) | Should -Be ([Int64][System.Security.AccessControl.FileSystemRights]::ReadAndExecute)
             # GENERIC_ALL is more than Modify
             $All = $script:Class::GetRightsMask(($Rules | Where-Object { $_.IdentityReference.Value -eq "S-1-5-32-545" }))
             $script:Class::TestRightsWithin($All, $script:Class::ModifyRights) | Should -BeFalse
+            # GENERIC_WRITE holds the file write rights, so it is more than read and list
+            $Write = $script:Class::GetRightsMask(($Rules | Where-Object { $_.IdentityReference.Value -eq "S-1-5-11" }))
+            ($Write -band [Int64][System.Security.AccessControl.FileSystemRights]::Write) | Should -Be ([Int64][System.Security.AccessControl.FileSystemRights]::Write)
+            $script:Class::TestRightsWithin($Write, $script:Class::ReadRights) | Should -BeFalse
         }
         It "treats Modify as within Modify, and FullControl or Delete as beyond read and list" {
             $script:Class::TestRightsWithin($script:Class::GetRightsMask((New-Rule -Sid $script:Sid -Rights "Modify")), $script:Class::ModifyRights) | Should -BeTrue

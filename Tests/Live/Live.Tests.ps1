@@ -97,10 +97,6 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
             $Acl.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid))
             Set-Acl -LiteralPath $Path -AclObject $Acl
         }
-        # Get-LiveLastResult function; returns the result EnsureLabAcl just recorded
-        Function Get-LiveLastResult {
-            $script:Runner.Results[$script:Runner.Results.Count - 1]
-        }
         # Create the parent folder, which inherits the ACL of $Env:TEMP, and a junction target inside it
         $null = New-Item -ItemType Directory -Path $script:AclRoot
         $script:Target = Join-Path -Path $script:AclRoot -ChildPath "target"
@@ -119,16 +115,13 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         }
     }
     It "trusts a complete folder owned by Administrators that only administrators can change" {
-        $script:Runner.EnsureLabAcl("Live", $script:Good)
-        (Get-LiveLastResult).Status | Should -Be "Satisfied"
+        $script:Runner.TestLabAcl($script:Good) | Should -BeNullOrEmpty
     }
     It "refuses a complete folder that the running account owns" {
         $Path = Join-Path -Path $script:AclRoot -ChildPath "user-owned"
         New-LiveLabTree -Path $Path
         Set-LiveOwner -Path $Path -Sid $script:UserSid
-        $script:Runner.EnsureLabAcl("Live", $Path)
-        (Get-LiveLastResult).Status | Should -Be "Failed"
-        (Get-LiveLastResult).Message | Should -Match "isn't owned by Administrators or SYSTEM"
+        $script:Runner.TestLabAcl($Path) | Should -Match "isn't owned by Administrators or SYSTEM"
     }
     It "refuses a folder owned by Administrators that other accounts can change, holding an item the running account owns, and leaves its ACL alone" {
         $Path = Join-Path -Path $script:AclRoot -ChildPath "loose"
@@ -136,9 +129,7 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         Set-LiveOwner -Path $Path -Sid "S-1-5-32-544"
         Set-LiveOwner -Path (Join-Path -Path $Path -ChildPath "ISO") -Sid $script:UserSid
         $Before = (Get-Acl -LiteralPath $Path).Sddl
-        $script:Runner.EnsureLabAcl("Live", $Path)
-        (Get-LiveLastResult).Status | Should -Be "Failed"
-        (Get-LiveLastResult).Message | Should -Match "it inherits permissions from the folder above it"
+        $script:Runner.TestLabAcl($Path) | Should -Match "it inherits permissions from the folder above it"
         (Get-Acl -LiteralPath $Path).Sddl | Should -Be $Before
     }
     It "gives the operator its access on a real tree: read and list in ISO, Modify inside Builds, no DELETE on Builds\Windows Client itself, nothing in Mount (D20)" {
@@ -176,8 +167,7 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         # The folder passes the check for that operator, and a second layout pass finds nothing to change
         $script:Runner.TargetSid = $Operator
         Try {
-            $script:Runner.EnsureLabAcl("Live", $Path)
-            (Get-LiveLastResult).Status | Should -Be "Satisfied"
+            $script:Runner.TestLabAcl($Path) | Should -BeNullOrEmpty
             @($script:Runner.SetLabLayout($Path, $Operator, $false)).Count | Should -Be 0
         } Finally {
             $script:Runner.TargetSid = $script:UserSid
@@ -187,26 +177,21 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         $Link = Join-Path -Path $script:Good -ChildPath "ISO\link"
         $script:Junctions.Add($Link)
         $null = New-Item -ItemType Junction -Path $Link -Target $script:Target
-        $script:Runner.EnsureLabAcl("Live", $script:Good)
-        (Get-LiveLastResult).Status | Should -Be "Failed"
-        (Get-LiveLastResult).Message | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
+        $script:Runner.TestLabAcl($script:Good) | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
         [System.IO.Directory]::Delete($Link)
     }
     It "accepts a trusted folder with a real junction directly under Mount, which is checked but not searched (PaulBlart step 4 C trade-off)" {
         $Link = Join-Path -Path $script:Good -ChildPath "Mount\Documents and Settings"
         $script:Junctions.Add($Link)
         $null = New-Item -ItemType Junction -Path $Link -Target $script:Target
-        $script:Runner.EnsureLabAcl("Live", $script:Good)
-        (Get-LiveLastResult).Status | Should -Be "Satisfied"
+        $script:Runner.TestLabAcl($script:Good) | Should -BeNullOrEmpty
         [System.IO.Directory]::Delete($Link)
     }
     It "refuses a lab folder that is itself a real junction to a trusted folder" {
         $Link = Join-Path -Path $script:AclRoot -ChildPath "link-to-good"
         $script:Junctions.Add($Link)
         $null = New-Item -ItemType Junction -Path $Link -Target $script:Good
-        $script:Runner.EnsureLabAcl("Live", $Link)
-        (Get-LiveLastResult).Status | Should -Be "Failed"
-        (Get-LiveLastResult).Message | Should -Match "it is a junction or symbolic link"
+        $script:Runner.TestLabAcl($Link) | Should -Match "it is a junction or symbolic link"
         [System.IO.Directory]::Delete($Link)
     }
 }

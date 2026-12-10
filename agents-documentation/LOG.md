@@ -2,10 +2,30 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-10 (handoff)
+
+- Agents: the consultant, PaulBlart, Pshelly, Contesta, Commela.
+- The human's answers built, audited and documented (entries below). PaulBlart also checked SECURITY.md. New questions are in the global STATUS.md.
+
+## 2026-12-10 (Commela's second documentation pass)
+
+- Agents: Commela.
+- README: both labs in the description, the lab-folder wall of text split into headings and lists, Linux ISOs, the 5.1 `-NonInteractive` test run, why both labs' ISOs are downloaded, ISO hand-over warnings, trademarks. Help: paragraphs in `-LabPath` and `-Member`. Comments: `SaveOperatorCopy` and the uncommented branches and loops. CHANGELOG: current Builds names. Stale references fixed here too.
+- Comments and prose only: the script's tokens match the previous version's. 446/446 on 7 and 5.1.
+
+## 2026-12-10 (Contesta checks the 22 new tests: green and sound)
+
+- Agents: Contesta.
+- 446/446 on 7.6.10 and 5.1, exit 0; PSSA 0. The Live tests were read, not run: `TestLabAcl` in place of `EnsureLabAcl` proves the same.
+- Killed, original edits: A1 A5 A6 A7 A11 A11b A16 A20b A33 A34 A35 A43 E9 P3 P4 P5 P7 P8 P11 P12b P12c. Also on 5.1: A1 A5 A7 A11 A11b A20b A34 A35 A43.
+- Killed, new: A1b A1c A1d A1e A1f A1g (trusted owners changed), A5b A5c A5d A5e (inheritance flags changed), A6x (ACL half of the post-check removed), A7b (its `-Force` dropped), A7c (empty check moved before the ACL check), A20e (GENERIC_WRITE mapped too low), P7b P7c (looser owner prefix). A6x A7b A7c also on 5.1.
+- Survived: none. The original A6 switched off the whole post-check, like A43 (`-And` and `-Or` have equal precedence); A6x is the true one. A33, once listed "survived, fine", is the same change as A6x and is now killed.
+
 ## 2026-12-10 (Contesta's audit: green and sound)
 
 - Agents: the consultant, Contesta.
-- 424/424 on 7 and 5.1, PSSA 0, no must-fix. Findings: CONTESTA-2026-12-10.md.
+- 424/424 on 7 and 5.1, PSSA 0, no must-fix.
+- Her findings (CONTESTA-2026-12-10.md, in git history) are all in: Pshelly added items 1-8 and E9, 446/446 on 7 and 5.1, each mutant killed.
 
 ## 2026-12-10 (missing ISOs only warn; pins)
 
