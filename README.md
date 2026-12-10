@@ -83,7 +83,9 @@ You need the custom ISOs for the lab you're building, from whoever did the custo
 - **The Active Directory lab:** `OZO-AD-Lab-Windows-Client.iso` and `OZO-AD-Lab-Windows-Server.iso`
 - **The Linux lab:** `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`
 
-Put them in your *Downloads* folder. The script checks for all four and warns about any that are missing, but doesn't fail, because you may be building only one lab. If you keep them somewhere else, pass the paths of the ones you need with `-CustomISOPaths`; the script then checks only those, and fails if one is missing.
+Put them in the *Downloads* folder of the account signed in to the desktop, which may not be the elevated account running the script. This page calls it your *Downloads* folder. The script checks for all four and warns about any that are missing, but doesn't fail, because you may be building only one lab. If you keep them somewhere else, pass the paths of the ones you need with `-CustomISOPaths`; the script then checks only those, and fails if one is missing.
+
+If the script can't tell which account is signed in to the desktop, or can't use its *Downloads* folder, it warns that the custom ISOs weren't checked, and continues. To have them checked, pass their paths with `-CustomISOPaths`.
 
 ### What it does
 In this order, the installation mode:
@@ -98,7 +100,7 @@ In this order, the installation mode:
 ozo-lab-implement-prerequisites -Installation
 ```
 
-If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied". If it adds that custom ISOs are missing for a lab you're building, put them in your *Downloads* folder first. Next, create the lab VMs, as described in [OZO Lab Part III: Create the Virtual Machines](https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/): run `ozo-lab-create-vms -AD` for the Active Directory lab, `ozo-lab-create-vms -Linux` for the Linux lab, or `ozo-lab-create-vms` for both.
+If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied". If it adds that custom ISOs are missing for a lab you're building, put them in your *Downloads* folder first. If it adds that it couldn't check for the custom ISOs, make sure you have them. Next, create the lab VMs, as described in [OZO Lab Part III: Create the Virtual Machines](https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/): run `ozo-lab-create-vms -AD` for the Active Directory lab, `ozo-lab-create-vms -Linux` for the Linux lab, or `ozo-lab-create-vms` for both.
 
 ## Syntax
 ### Customization
@@ -168,7 +170,7 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 |`LabReleaseCommit`|Customization|Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. If you change `-LabReleaseUri`, give the matching commit too.|The commit of the tested release|
 |`EvaluationISOs`|Customization|Specifies the evaluation ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a URI, or a hashtable with the keys `Uri` and `Sha256`.|Windows 11 Enterprise and Windows Server 2025 evaluation, build 26100.1742, with their SHA-256 hashes|
 |`LinuxISOs`|Customization|Specifies the Linux ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a hashtable with the keys `Uri` (a URI, or a list of URIs to try in order) and `Sha256` (required).|AlmaLinux 10.3 as `almalinux.iso` and Debian 13.8.0 as `debian.iso`, with their SHA-256 hashes|
-|`CustomISOPaths`|Installation|Specifies the custom ISOs to check for. With the default, missing ISOs only get a warning; a path you give must exist.|All four custom ISOs in your *Downloads* folder: `OZO-AD-Lab-Windows-Client.iso`, `OZO-AD-Lab-Windows-Server.iso`, `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`|
+|`CustomISOPaths`|Installation|Specifies the custom ISOs to check for. With the default, the script only warns if ISOs are missing or it can't check for them; a path you give must exist.|All four custom ISOs in [your *Downloads* folder](#before-you-start-the-custom-isos): `OZO-AD-Lab-Windows-Client.iso`, `OZO-AD-Lab-Windows-Server.iso`, `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`|
 |`WhatIf`|Both|Shows what the script would change without changing anything. The checks still run, and the script doesn't offer to restart.|Off|
 |`Confirm`|Both|Prompts you for confirmation before each change.|Off|
 
@@ -298,6 +300,8 @@ Otherwise the script stops and says why. These are the cases you might meet:
 - **The folder is a junction or symbolic link, or holds one,** including in `Builds`. The script stops, because such a link could lead anywhere on the computer, and the OZO Lab release never contains one. `Mount` itself is checked but not searched inside, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
 - **The folder appears while the release is downloading.** The script stops rather than move the release inside it.
 
+If you add files to the folder yourself, such as ISOs, copy them in rather than move them. A moved file can keep its old permissions, which may let other accounts change it, and the script may not notice.
+
 An older `C:\ozo-ad-lab` folder from an earlier version of the lab isn't used or changed; the script reminds you to remove it when you no longer need it.
 
 ### Downloads
@@ -311,7 +315,7 @@ The script checks what it downloads before using it:
 - **The OZO Lab release** is pinned to the release that this version of the script was tested with, and to that release's commit, its exact version in Git (`-LabReleaseCommit`); an archive from any other commit is refused.
 - **The evaluation ISOs** are Microsoft evaluation software, under Microsoft's licence terms; the [OZO Lab README](https://github.com/onezeroone-dev/OZO-Lab#license) says what those terms cover.
 - **The Linux ISOs** come from AlmaLinux and Debian. Each has a second address, which the script tries if the first one fails, because the distributions move older versions to an archive.
-- **All four ISOs** must match their pinned SHA-256 hashes. A download that doesn't match is deleted. An ISO already in the folder is checked on every run, which takes about a minute for a Windows ISO; if it doesn't match, the step fails and the file is kept, so you can decide what to do with it. If another program has the ISO open, the step fails and asks you to close that program.
+- **All four ISOs** must match their pinned SHA-256 hashes. A download that doesn't match is deleted. An ISO already in the folder is checked on every run, which can take a minute or two for a Windows ISO; if it doesn't match, the step fails and the file is kept, so you can decide what to do with it. If another program has the ISO open, the step fails and asks you to close that program.
 - **A folder with a downloaded file's name** stops the download step; the script never puts the file inside that folder.
 
 ## The lab network
@@ -340,7 +344,7 @@ The script writes one `OZOLabPrerequisiteResult` object (a `PSCustomObject`) to 
 
 |Status|Meaning|
 |------|-------|
-|`Satisfied`|Nothing to do; the prerequisite was already in place. The `CustomISOs` step also reports this when it only warns about missing ISOs; its message says which lab they're for.|
+|`Satisfied`|Nothing to do; the prerequisite was already in place. The `CustomISOs` step also reports this when it only warns that ISOs are missing or weren't checked; its message says which lab the missing ISOs are for, or that the ISOs weren't checked.|
 |`Changed`|The script made the change.|
 |`RestartRequired`|The change needs a restart to finish.|
 |`Declined`|Nothing was changed, because of `-WhatIf` or a declined confirmation.|

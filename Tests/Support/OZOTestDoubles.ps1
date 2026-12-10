@@ -299,6 +299,7 @@ Function Add-OZOTestMock {
         ExplorerMissing     = $false
         Explorers           = $null
         DesktopSid          = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        Profiles            = @{}
         OwnerReturnValue    = 0
         VmmsStatus          = "Running"
         Switches            = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "OZO Lab NAT"; SwitchType = "Internal" }, [PSCustomObject]@{ Name = "Default Switch"; SwitchType = "Internal" })
@@ -385,8 +386,11 @@ Function Add-OZOTestMock {
     Mock -CommandName Get-CimInstance -MockWith { [PSCustomObject]@{ HypervisorPresent = $global:OZOTestState.HypervisorPresent } } -ParameterFilter { $ClassName -eq "Win32_ComputerSystem" }
     # Mock the desktop-account lookup: explorer.exe in this session, and its owner SID
     # Explorers, when set, lists fake explorer.exe processes, each with ExecutablePath and OwnerSid; otherwise there is one, Windows' own, owned by DesktopSid
+    # Under -WhatIf, GetOwnerSid returns nothing unless the call turns -WhatIf off, as the real Invoke-CimMethod does
     Mock -CommandName Get-CimInstance -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { If ($null -ne $global:OZOTestState.Explorers) { $global:OZOTestState.Explorers } Else { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
-    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { $Sid = $global:OZOTestState.DesktopSid; If ($null -ne $InputObject.PSObject.Properties["OwnerSid"]) { $Sid = $InputObject.OwnerSid }; [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $Sid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { If ($WhatIfPreference -eq $true -and -not ($PesterBoundParameters.ContainsKey("WhatIf") -and $PesterBoundParameters["WhatIf"] -eq $false)) { return }; $Sid = $global:OZOTestState.DesktopSid; If ($null -ne $InputObject.PSObject.Properties["OwnerSid"]) { $Sid = $InputObject.OwnerSid }; [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $Sid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+    # Profiles lists fake user profiles by SID; an account not in it has none
+    Mock -CommandName Get-CimInstance -MockWith { ForEach ($Sid in @($global:OZOTestState.Profiles.Keys)) { If ($Filter -eq ("SID='" + $Sid + "'")) { [PSCustomObject]@{ LocalPath = $global:OZOTestState.Profiles[$Sid] } } } } -ParameterFilter { $ClassName -eq "Win32_UserProfile" }
     Mock -CommandName Get-Service -MockWith { [PSCustomObject]@{ Name = "vmms"; Status = $global:OZOTestState.VmmsStatus } } -ParameterFilter { $Name -eq "vmms" }
     Mock -CommandName Get-Item -MockWith { If ($global:OZOTestState.PendingKey -eq $true) { [PSCustomObject]@{ Name = $LiteralPath } } } -ParameterFilter { "$LiteralPath" -like "HKLM:*" }
     # Mock the network commands

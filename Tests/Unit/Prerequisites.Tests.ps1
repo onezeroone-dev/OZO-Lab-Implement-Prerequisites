@@ -1659,6 +1659,30 @@ Describe "ozo-lab-implement-prerequisites" {
             @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
             $Run.ExitCode | Should -Be 1
         }
+        It "logs the hash check and the match of each ISO with a hash, downloaded and then existing" {
+            ForEach ($Kind in @("downloaded", "existing")) {
+                # The log keeps every run's messages, so read only this run's
+                $Before = @(Get-OZOTestLogMessage -Level Information).Count
+                $null = Invoke-Run -Parameters $script:Parameters
+                $Messages = @(Get-OZOTestLogMessage -Level Information | Select-Object -Skip $Before | Where-Object { $_ -like "*SHA-256*" })
+                $Expected = @(ForEach ($Name in @("server-evaluation.iso", "almalinux.iso", "debian.iso")) {
+                    ("Checking the SHA-256 hash of the " + $Kind + " " + $Name + " (1 KB).")
+                    ("The SHA-256 hash of " + $Name + " matches.")
+                })
+                $Messages | Should -Be $Expected
+            }
+        }
+        It "logs the hash check but no match when the hash of a <Kind> ISO doesn't match" -ForEach @(
+            @{ Kind = "downloaded" }
+            @{ Kind = "existing" }
+        ) {
+            # For an existing ISO, run once with the right hash to download it
+            If ($Kind -eq "existing") { $null = Invoke-Run -Parameters $script:Parameters }
+            $Before = @(Get-OZOTestLogMessage -Level Information).Count
+            $script:Parameters.EvaluationISOs["server-evaluation.iso"].Sha256 = ("0" * 64)
+            $null = Invoke-Run -Parameters $script:Parameters
+            @(Get-OZOTestLogMessage -Level Information | Select-Object -Skip $Before | Where-Object { $_ -like "*SHA-256*server-evaluation.iso*" -and $_ -notlike "Problems*" -and $_ -notlike "EvaluationISOs*" }) | Should -Be @("Checking the SHA-256 hash of the " + $Kind + " server-evaluation.iso (1 KB).")
+        }
         It "fails for an entry without a URI" {
             $script:Parameters.EvaluationISOs["broken.iso"] = @{ Sha256 = "AB" }
             $Run = Invoke-Run -Parameters $script:Parameters
@@ -1798,6 +1822,17 @@ Describe "ozo-lab-implement-prerequisites" {
             }
             AfterEach {
                 $Env:UserProfile = $script:RealProfile
+                # Remove a junction before Pester empties the TestDrive, which could follow it
+                If ([IO.Directory]::Exists($script:Downloads) -eq $true -and ([IO.File]::GetAttributes($script:Downloads) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.Directory]::Delete($script:Downloads) }
+            }
+            It "is satisfied, with no warning, when the running account's own Downloads folder is a junction to the four ISOs" {
+                $Elsewhere = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+                Move-Item -LiteralPath $script:Downloads -Destination $Elsewhere
+                $null = New-Item -ItemType Junction -Path $script:Downloads -Value $Elsewhere
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
+                @(Get-ISOWarning).Count | Should -Be 0
+                $Run.ExitCode | Should -Be 0
             }
             It "is satisfied, with no warning, when all four ISOs are there" {
                 $Run = Invoke-Run -Parameters @{ Installation = $true }
@@ -1853,6 +1888,106 @@ Describe "ozo-lab-implement-prerequisites" {
                 (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
                 @(Get-ISOWarning).Count | Should -Be 0
                 (Get-Step $Run "Summary").Message | Should -BeLike "All prerequisites are satisfied. Next, create the lab VMs: *"
+            }
+        }
+        Context "in another desktop account's Downloads folder" {
+            BeforeEach {
+                # Two profiles on the TestDrive: the running account's, with no Downloads folder, and the desktop account's, with all four ISOs
+                $script:RealProfile = $Env:UserProfile
+                $null = New-OZOTestEnvironment -Mode Installation
+                $Current = [Security.Principal.WindowsIdentity]::GetCurrent()
+                $script:CurrentSid = $Current.User.Value
+                $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-500")
+                If ($script:OtherSid -eq $script:CurrentSid) { $script:OtherSid = ($Current.User.AccountDomainSid.Value + "-503") }
+                $script:OtherName = (New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $script:OtherSid).Translate([Security.Principal.NTAccount]).Value
+                $script:OwnDownloads = Join-Path -Path (Get-OZOTestState).Root -ChildPath "admin\Downloads"
+                $script:Downloads = Join-Path -Path (Get-OZOTestState).Root -ChildPath "desktop\Downloads"
+                $script:Elsewhere = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+                ForEach ($Folder in @($script:OwnDownloads, $script:Downloads, $script:Elsewhere)) { $null = New-Item -ItemType Directory -Path $Folder }
+                ForEach ($IsoName in @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso", "OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso")) {
+                    $null = New-Item -ItemType File -Path (Join-Path -Path $script:Downloads -ChildPath $IsoName)
+                }
+                $Env:UserProfile = Split-Path -Path $script:OwnDownloads -Parent
+                (Get-OZOTestState).DesktopSid = $script:OtherSid
+                (Get-OZOTestState).Profiles[$script:OtherSid] = Split-Path -Path $script:Downloads -Parent
+                # The running account is already a member, so the LocalGroup step doesn't ask
+                (Get-OZOTestState).GroupMembers.Add($script:CurrentSid)
+                $script:Explorers = @(ForEach ($Sid in @($script:CurrentSid, $script:OtherSid)) { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe"); OwnerSid = $Sid } })
+                # Get-AllWarning function; returns every warning as one string
+                Function Get-AllWarning {
+                    (Get-OZOTestLogMessage -Level Warning) -join "`n"
+                }
+            }
+            AfterEach {
+                $Env:UserProfile = $script:RealProfile
+                # Remove a junction before Pester empties the TestDrive, which could follow it
+                If ([IO.Directory]::Exists($script:Downloads) -eq $true -and ([IO.File]::GetAttributes($script:Downloads) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.Directory]::Delete($script:Downloads) }
+            }
+            It "finds all four ISOs there, not in the running account's<Case>" -ForEach @(
+                @{ Case = ""; Extra = @{} }
+                @{ Case = ", and the same with -WhatIf"; Extra = @{ WhatIf = $true } }
+            ) {
+                $Run = Invoke-Run -Parameters (@{ Installation = $true } + $Extra)
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
+                Get-AllWarning | Should -BeNullOrEmpty
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape("Looking for the custom ISOs in '" + $script:Downloads + "', the Downloads folder of " + $script:OtherName))
+            }
+            It "only warns, with the desktop account's path and folder, when only a folder has an ISO's name" {
+                $Path = Join-Path -Path $script:Downloads -ChildPath "OZO-Linux-Lab-Debian.iso"
+                Remove-Item -LiteralPath $Path
+                $null = New-Item -ItemType Directory -Path $Path
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                Get-AllWarning | Should -BeLike ("Missing custom ISOs for the Linux lab: " + $Path + ". *")
+                (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape("put them in the Downloads folder of " + $script:OtherName + ", then create the lab VMs"))
+                $Run.ExitCode | Should -Be 0
+            }
+            It "security: doesn't look in a Downloads folder that is a link, although the ISOs are behind it" {
+                # The default mock answers for real; the other counts calls on the desktop account's folder
+                Mock -CommandName Test-Path -MockWith { [IO.File]::Exists("$LiteralPath") -or ("$PathType" -ne "Leaf" -and [IO.Directory]::Exists("$LiteralPath")) }
+                Mock -CommandName Test-Path -MockWith { $true } -ParameterFilter { ("" + $PesterBoundParameters["LiteralPath"] + $PesterBoundParameters["Path"]) -like "*\desktop\*" }
+                Move-Item -Path (Join-Path -Path $script:Downloads -ChildPath "*") -Destination $script:Elsewhere
+                [IO.Directory]::Delete($script:Downloads)
+                $null = New-Item -ItemType Junction -Path $script:Downloads -Value $script:Elsewhere
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                (Get-Step $Run "CustomISOs").Message | Should -BeLike "The custom ISOs weren't checked, *"
+                Get-AllWarning | Should -BeLike ("Unable to check for the custom ISOs: '" + $script:Downloads + "', the Downloads folder of " + $script:OtherName + ", who is signed in to this desktop, doesn't exist, can't be read or is a link. * -CustomISOPaths.")
+                Should -Invoke -CommandName Test-Path -Times 0 -Exactly -ParameterFilter { ("" + $PesterBoundParameters["LiteralPath"] + $PesterBoundParameters["Path"]) -like "*\desktop\*" }
+                $Run.ExitCode | Should -Be 0
+            }
+            It "only warns, and doesn't guess, when <Case>" -ForEach @(
+                @{ Case = "File Explorer runs as two accounts and -Member is given"; Setup = { (Get-OZOTestState).Explorers = $script:Explorers; $script:Extra.Member = $script:CurrentSid }; Reason = "File Explorer runs as more than one account" }
+                @{ Case = "File Explorer isn't running"; Setup = { (Get-OZOTestState).ExplorerMissing = $true }; Reason = "the script can't tell which account is signed in to the desktop" }
+                @{ Case = "the desktop account has no profile"; Setup = { (Get-OZOTestState).Profiles.Clear() }; Reason = "the script can't find the profile of " }
+                @{ Case = "the profile lookup fails"; Setup = { Mock -CommandName Get-CimInstance -MockWith { throw "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_UserProfile" } }; Reason = "the script can't find the profile of " }
+                @{ Case = "the desktop account has no Downloads folder"; Setup = { Remove-Item -LiteralPath $script:Downloads -Recurse }; Reason = "who is signed in to this desktop, doesn't exist, can't be read or is a link." }
+            ) {
+                # The running account's Downloads folder has no ISOs, so a guess would warn about missing ones
+                $script:Extra = @{ Installation = $true }
+                . $Setup
+                $Run = Invoke-Run -Parameters $script:Extra
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs weren't checked, because the script can't tell which Downloads folder they're in or can't use it. You need only the ISOs for the lab you're building."
+                Get-AllWarning | Should -BeLike ("Unable to check for the custom ISOs: *" + $Reason + "*")
+                Get-AllWarning | Should -Not -Match "Missing custom ISOs"
+                (Get-Step $Run "Summary").Message | Should -BeLike "All prerequisites are satisfied, but the script couldn't check for the custom ISOs. Next, make sure you have the custom ISOs *, then create the lab VMs: *"
+                $Run.ExitCode | Should -Be 0
+            }
+            It "looks in the desktop account's folder with -Member too" {
+                $Run = Invoke-Run -Parameters @{ Installation = $true; Member = $script:CurrentSid }
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
+                ((Get-OZOTestLogMessage -Level Information) -join " ") | Should -Match ([Regex]::Escape($script:Downloads))
+            }
+            It "checks the given paths as before, with no lookup, when -CustomISOPaths and -Member are given" {
+                $Path = Join-Path -Path $script:Elsewhere -ChildPath "given.iso"
+                $null = New-Item -ItemType File -Path $Path
+                (Get-OZOTestState).Explorers = $script:Explorers
+                $Run = Invoke-Run -Parameters @{ Installation = $true; CustomISOPaths = $Path; Member = $script:CurrentSid }
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
+                Get-AllWarning | Should -BeNullOrEmpty
+                Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -or $ClassName -eq "Win32_UserProfile" }
             }
         }
     }
@@ -2073,6 +2208,28 @@ Describe "OZOLabPrerequisites static methods" {
             @{ Statuses = @("Failed"); Expected = 1 }
         ) {
             $script:Class::GetExitCode(@($Statuses | ForEach-Object { [PSCustomObject]@{ Status = $_ } })) | Should -Be $Expected
+        }
+    }
+    Describe "GetHashMessage" {
+        It "shows <Length> bytes as <Expected>, whatever the culture" -ForEach @(
+            @{ Length = 0; Expected = "0 KB)." }
+            @{ Length = 1048575; Expected = "1024 KB)." }
+            @{ Length = 1048576; Expected = "1 MB)." }
+            @{ Length = 953014272; Expected = "909 MB)." }
+            @{ Length = 1073741824; Expected = "1.0 GB)." }
+            @{ Length = 4294967295; Expected = "4.0 GB)." }
+            @{ Length = 4294967296; Expected = "4.0 GB); this can take a minute or two." }
+            @{ Length = 6014152704; Expected = "5.6 GB); this can take a minute or two." }
+        ) {
+            # German writes a decimal comma
+            $Culture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+            Try {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo("de-DE")
+                $Message = $script:Class::GetHashMessage("existing x.iso", $Length)
+            } Finally {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = $Culture
+            }
+            $Message | Should -Be ("Checking the SHA-256 hash of the existing x.iso (" + $Expected)
         }
     }
     Describe "Admin-only ACL" {

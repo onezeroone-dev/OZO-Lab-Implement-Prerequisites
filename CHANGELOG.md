@@ -2,6 +2,10 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-10|1.0.0|Added: messages before and after each ISO's SHA-256 check, with the file's size, also after a download.|
+|2026-Dec-10|1.0.0|Changed: without `-CustomISOPaths`, `-Installation` looks for the custom ISOs in the *Downloads* folder of the account signed in to the desktop, even if you elevated with another account. If it can't tell which account that is, it warns instead of guessing.|
+|2026-Dec-10|1.0.0|Security: if another account's *Downloads* folder is itself a junction or symbolic link, `-Installation` doesn't look in it; it warns that the custom ISOs weren't checked.|
+|2026-Dec-10|1.0.0|Fixed: with `-WhatIf`, the script didn't notice that the desktop was signed in as another account, so it didn't show the `-Member` command.|
 |2026-Dec-10|1.0.0|Changed: `-Installation` only warns about custom ISOs missing from your *Downloads* folder, naming the lab each is for, so you can install one lab without the other's ISOs. The closing message says to make the missing ones first. A missing ISO given with `-CustomISOPaths` is still an error.|
 |2026-Dec-10|1.0.0|Changed: the closing message of `-Installation` names `ozo-lab-create-vms -Linux` as well as `-AD`.|
 |2026-Dec-10|1.0.0|Changed: requires OZO 1.9.1 and OZOLogger 1.2.1.|

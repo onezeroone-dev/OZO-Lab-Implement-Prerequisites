@@ -2,6 +2,37 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-10 (Contesta: D29, final run)
+
+- Agents: the consultant, Contesta.
+- 469/469 on 7.6.10 and 5.1, PSSA 0, **green and sound**. Killed: N25 current culture; N26, N27, N33 size limits `-gt` for `-ge`; N28, N29 "matches" logged before the comparison; N30 no "Checking" message after a download; N31 an existing ISO called "downloaded". Survived, not worth a test: N32 size lookup of an unresolved relative path.
+
+## 2026-12-10 (Commela: documentation for D26 to D29)
+
+- Agents: the consultant, Commela.
+- README: whose Downloads folder, ISOs that weren't checked, copying files into the lab folder. SECURITY.md: the saved-copy race, and "isolated" corrected. Comments and the `-CustomISOPaths` help reviewed. STATUS.md tidied. 469/469 on 7 and 5.1.
+
+## 2026-12-10 (Pshelly: hash check messages; Contesta's recheck of the D28 cut)
+
+- Agents: the consultant, Contesta, Pshelly.
+- **Contesta's recheck of the D28 cut:** 458/458 on 7.6.10 and 5.1, green and sound. 13 of 13 mutants killed: N1, N6, N7, N12, N14, N15 rerun, and N18 link check on another account's Downloads off; N19 absent or unreadable Downloads usable; N20 `-PathType Leaf` dropped from the ISO filter; N21 paths not moved to the desktop account's Downloads; N22 running-account check off; N23 `Test-Path` on Downloads before the link check; N24 the return after "weren't checked" dropped.
+- **Then (Pshelly):** a message before and after each ISO's hash check (D29). 469/469 on 7 and 5.1, PSSA 0; 11 new tests, all failing on the old code. Not audited.
+
+## 2026-12-10 (Pshelly: D28 cut down; Contesta's audit of it)
+
+- Agents: the consultant, PaulBlart, Contesta, Pshelly.
+- The link guard is now one check of another account's Downloads (D28), D26's race is re-accepted and closed, and the hand-filled lab folder commands no longer lock the operator out (KNOWLEDGE.md). 458/458 on 7 and 5.1, PSSA 0.
+- **Contesta's audit, before the cut:** 466/466 on 7 and 5.1, green and sound; one test wanted (N15).
+- Killed: N1 two-account check off; N2 only "Missing" counts; N3 folder accepted as ISO; N4 positional `Test-Path` on the ISO; N5 piped `Test-Path` on Downloads; N6 `DownloadsName` not set; N7 `CustomISOsUnchecked` not set; N10 "Not using" warning for absent ISOs; N11 `FindMissingISOs` result ignored; N12 profile lookup without its SID filter; N13 only linked Downloads refused; N14 `-CustomISOPaths` treated as not given; N17 linked ISO accepted. Invalid: N16.
+- Survived: N8 per-ISO guard on the own account (needs symbolic links); N9 `GetOwnerSid` without `-Confirm:$false` (one extra prompt at worst; left); N15 the guard applied to the own account.
+- **After the cut (Pshelly):** N15 is killed by the new own-junction test. Gone with the code: N2, N4, N8, N10, N17 (N17 is now the accepted behaviour). Adapted to the new code, run on 7 and killed: N3, N5, N11 (the filter's result ignored; the method is gone), N13, plus the guard off and the default paths not moved to the other account's folder. Still apply, not rerun: N1, N6, N7, N9, N12, N14.
+
+## 2026-12-10 (Pshelly: the desktop account's Downloads)
+
+- Agents: Pshelly.
+- The human's answers: moved-in ISOs' permissions accepted (D27), owners inside not checked (D12), default custom ISOs looked for in the desktop account's Downloads, links refused (D28). Also fixed: the desktop lookup was blind under `-WhatIf`.
+- 466/466 on 7 and 5.1, PSSA 0; 20 of those fail on the old code.
+
 ## 2026-12-10 (handoff)
 
 - Agents: the consultant, PaulBlart, Pshelly, Contesta, Commela.

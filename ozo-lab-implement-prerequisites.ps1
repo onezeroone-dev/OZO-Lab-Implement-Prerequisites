@@ -87,7 +87,7 @@
     .PARAMETER LinuxISOs
     Specifies the Linux ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is a hashtable with the keys Uri (a URI, or a list of URIs to try in order) and Sha256 (required). Hashes are checked as for -EvaluationISOs. The default downloads the AlmaLinux 10.3 boot ISO as almalinux.iso and the Debian 13.8.0 network installation ISO as debian.iso, the only versions that ozo-lab-customize-isos can customize.
     .PARAMETER CustomISOPaths
-    Specifies the custom ISOs to check for. Installation only. The default is all four in your Downloads folder: OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso for the Active Directory lab, and OZO-Linux-Lab-AlmaLinux.iso and OZO-Linux-Lab-Debian.iso for the Linux lab. With the default, the script only warns about missing ISOs, because you need only the ones for the lab you're building. If you give paths, an ISO that isn't there fails the step.
+    Specifies the custom ISOs to check for. Installation only. The default is all four in the Downloads folder of the account signed in to the desktop: OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso for the Active Directory lab, and OZO-Linux-Lab-AlmaLinux.iso and OZO-Linux-Lab-Debian.iso for the Linux lab. With the default, the script only warns about missing ISOs, because you need only the ones for the lab you're building; it also only warns if it can't tell which account is signed in to the desktop, or can't use that account's Downloads folder. If you give paths, an ISO that isn't there fails the step.
     .PARAMETER WhatIf
     Shows what the script would change without changing anything. The checks still run. The script doesn't offer to restart.
     .PARAMETER Confirm
@@ -380,6 +380,7 @@ Function Save-OZOLabDownload {
 Class OZOLabPrerequisites {
     # PROPERTIES: Hidden Booleans
     Hidden [Boolean] $CustomISOPathsBound = $false
+    Hidden [Boolean] $CustomISOsUnchecked = $false
     Hidden [Boolean] $FeatureNameBound = $false
     Hidden [Boolean] $LabPathBound = $false
     Hidden [Boolean] $MemberBound = $false
@@ -403,6 +404,7 @@ Class OZOLabPrerequisites {
     Hidden [String] $CurrentUserSid = $null
     Hidden [String] $DesktopName = ""
     Hidden [String] $DesktopSid = ""
+    Hidden [String] $DownloadsName = "your Downloads folder"
     Hidden [String] $GroupRemovalCommand = ""
     Hidden [String] $TargetName = $null
     Hidden [String] $TargetSid = $null
@@ -601,8 +603,8 @@ Class OZOLabPrerequisites {
             ForEach ($Explorer in @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)) {
                 # Determine if the process isn't Windows' own explorer.exe; skip it
                 If ([String]::IsNullOrEmpty([String]$Explorer.ExecutablePath) -eq $true -Or [String]::Equals([String]$Explorer.ExecutablePath,$ExplorerPath,[System.StringComparison]::OrdinalIgnoreCase) -eq $false) { continue }
-                # Read the process's owner
-                $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -ErrorAction Stop
+                # Read the process's owner; turn off -WhatIf and -Confirm, because this changes nothing and -WhatIf must find the same account as a real run
+                $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -WhatIf:$false -Confirm:$false -ErrorAction Stop
                 # Determine if the owner couldn't be read; then the desktop account is unknown
                 If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [OZOLabPrerequisites]::TestSidFormat([String]$Owner.Sid) -eq $false) {
                     # Owner couldn't be read; return no SIDs
@@ -1766,11 +1768,11 @@ Class OZOLabPrerequisites {
             If ((Test-Path -LiteralPath $Target -PathType Leaf) -eq $true) {
                 # ISO is there; determine if a hash is pinned
                 If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
-                    # Hash is pinned; log and compute the existing file's hash
-                    $this.ozoLogger.Write(("Checking the SHA-256 hash of the existing " + $Name + "; this can take a minute."),"Information")
+                    # Hash is pinned; compute the existing file's hash
                     [String] $Actual = ""
-                    # Try to compute the hash; a file that another program has open can't be read
+                    # Try to log the file's size and compute its hash; a file that another program has open can't be read
                     Try {
+                        $this.ozoLogger.Write([OZOLabPrerequisites]::GetHashMessage(("existing " + $Name),(New-Object -TypeName System.IO.FileInfo -ArgumentList $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Target)).Length),"Information")
                         $Actual = (Get-FileHash -LiteralPath $Target -Algorithm SHA256 -ErrorAction Stop).Hash
                         # Success
                     } Catch {
@@ -1784,6 +1786,8 @@ Class OZOLabPrerequisites {
                         $Problems.Add(($Name + ": the existing file has the SHA-256 hash " + $Actual + ", not " + $Sha256 + "; it may be incomplete or a different build. Replace it, or delete it so this script downloads it again"))
                         continue
                     }
+                    # Hash matches; log
+                    $this.ozoLogger.Write(("The SHA-256 hash of " + $Name + " matches."),"Information")
                 }
                 # ISO is present; record it and go to the next ISO
                 $Present.Add($Name)
@@ -1850,11 +1854,100 @@ Class OZOLabPrerequisites {
             $this.AddResult($Step,"Satisfied",("The " + $Kind + "s are in '" + $IsoDir + "'."))
         }
     }
+    # METHODS: FindDownloads method
+    Hidden [PSCustomObject] FindDownloads() {
+        # Set up the result; the problem says why there's no folder to use
+        $Downloads = [PSCustomObject]@{ Directory = ""; Problem = "" }
+        # Find the desktop account; ozo-lab-customize-isos and ozo-lab-create-vms use its Downloads folder too
+        [String[]] $DesktopSids = $this.GetDesktopSids()
+        # Determine if there are several desktop accounts; never guess whose Downloads folder to use
+        If ($DesktopSids.Count -gt 1) {
+            # Several accounts; set the problem, naming each, and return
+            $Downloads.Problem = "File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [OZOLabPrerequisites]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell whose Downloads folder they're in."
+            return $Downloads
+        # ElseIf determine if no account was found
+        } ElseIf ($DesktopSids.Count -eq 0) {
+            # No account was found; set the problem and return
+            $Downloads.Problem = "the script can't tell which account is signed in to the desktop, so it doesn't know whose Downloads folder they're in."
+            return $Downloads
+        }
+        # Determine if the desktop account is the account running the script
+        If ($DesktopSids[0] -eq $this.CurrentUserSid) {
+            # Desktop account is the running account; use its Downloads folder, where the default paths already are
+            $Downloads.Directory = (Join-Path -Path $Env:UserProfile -ChildPath "Downloads")
+            return $Downloads
+        }
+        # Desktop account is another account; find its profile
+        [String] $AccountName = [OZOLabPrerequisites]::GetAccountName($DesktopSids[0])
+        [String] $ProfilePath = [OZOLabPrerequisites]::GetProfilePath($DesktopSids[0])
+        # Determine if the profile wasn't found
+        If ([String]::IsNullOrEmpty($ProfilePath) -eq $true) {
+            # Profile wasn't found; set the problem and return
+            $Downloads.Problem = "the script can't find the profile of " + $AccountName + ", who is signed in to this desktop."
+            return $Downloads
+        }
+        # Set the Downloads folder; treat it as unusable until checked
+        $Downloads.Directory = [System.IO.Path]::Combine($ProfilePath,"Downloads")
+        [Boolean] $Usable = $false
+        # Try to determine if it's a link; GetAttributes reads a link itself and never follows it, unlike Test-Path
+        Try {
+            $Usable = (([System.IO.File]::GetAttributes($Downloads.Directory) -band [System.IO.FileAttributes]::ReparsePoint) -eq 0)
+            # Success
+        } Catch {
+            # Failure; it doesn't exist or can't be read
+            $Usable = $false
+        }
+        # Determine if the Downloads folder can't be used
+        If ($Usable -eq $false) {
+            # Downloads folder can't be used; don't look inside, because a link in another account's profile could lead this elevated session to a network share (PaulBlart)
+            $Downloads.Problem = "'" + $Downloads.Directory + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop, doesn't exist, can't be read or is a link."
+            return $Downloads
+        }
+        # Downloads folder can be used; log whose it is, and name it in the summary
+        $this.DownloadsName = "the Downloads folder of " + $AccountName
+        $this.ozoLogger.Write(("Looking for the custom ISOs in '" + $Downloads.Directory + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop."),"Information")
+        return $Downloads
+    }
+    # METHODS: GetProfilePath static method
+    static [String] GetProfilePath([String]$Sid) {
+        # Try to find the account's profile; GetDesktopSids checked that the SID is safe in the filter
+        Try {
+            $UserProfiles = @(Get-CimInstance -ClassName Win32_UserProfile -Filter ("SID='" + $Sid + "'") -ErrorAction Stop)
+            # Determine if there's a profile
+            If ($UserProfiles.Count -gt 0) {
+                # There's a profile; return its path
+                return [String]$UserProfiles[0].LocalPath
+            }
+            # Success
+        } Catch {
+            # Failure; return an empty string, and the caller warns
+            return ""
+        }
+        # No profile; return an empty string, and the caller warns
+        return ""
+    }
     # METHODS: StepCustomISOs method
     Hidden [Void] StepCustomISOs() {
-        # Set the step name and find the missing ISOs
+        # Set the step name and the ISOs' paths
         [String] $Step = "CustomISOs"
-        [String[]] $Missing = @($this.Settings.CustomISOPaths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
+        [String[]] $Paths = $this.Settings.CustomISOPaths
+        # Determine if -CustomISOPaths was not given
+        If ($this.CustomISOPathsBound -eq $false) {
+            # -CustomISOPaths was not given; find the Downloads folder of the account signed in to the desktop
+            $Downloads = $this.FindDownloads()
+            # Determine if the Downloads folder is unknown or can't be used
+            If ([String]::IsNullOrEmpty($Downloads.Problem) -eq $false) {
+                # Downloads folder is unknown or can't be used; warn, record the step as satisfied, as for missing ISOs, and return
+                $this.CustomISOsUnchecked = $true
+                $this.ozoLogger.Write(("Unable to check for the custom ISOs: " + $Downloads.Problem + " To check for them anyway, run this script again and give their paths with -CustomISOPaths."),"Warning")
+                $this.AddResult($Step,"Satisfied","The custom ISOs weren't checked, because the script can't tell which Downloads folder they're in or can't use it. You need only the ISOs for the lab you're building.")
+                return
+            }
+            # Downloads folder can be used; look for the default ISOs there
+            $Paths = @($Paths | ForEach-Object { [System.IO.Path]::Combine($Downloads.Directory,[System.IO.Path]::GetFileName($_)) })
+        }
+        # Find the missing ISOs
+        [String[]] $Missing = @($Paths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
         # Determine if any ISO is missing
         If ($Missing.Count -eq 0) {
             # ISOs are present; record them as satisfied
@@ -2183,11 +2276,16 @@ Class OZOLabPrerequisites {
         [String] $Ready = "All prerequisites are satisfied. "
         [String] $CreateVMs = "create the lab VMs: run ozo-lab-create-vms -AD for the Active Directory lab, ozo-lab-create-vms -Linux for the Linux lab, or ozo-lab-create-vms for both; see https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/ ."
         [String] $Next = "Next, " + $CreateVMs
-        # Determine if any lab's custom ISOs are missing; StepCustomISOs only warns about them
-        If ($this.MissingISOLabs.Count -gt 0) {
+        # Determine if the custom ISOs weren't checked; StepCustomISOs only warns about that
+        If ($this.CustomISOsUnchecked -eq $true) {
+            # ISOs weren't checked; say so, and point to them before creating the VMs
+            $Ready = "All prerequisites are satisfied, but the script couldn't check for the custom ISOs. "
+            $Next = "Next, make sure you have the custom ISOs for the lab you're building (ozo-lab-customize-isos makes them), then " + $CreateVMs
+        # ElseIf determine if any lab's custom ISOs are missing; StepCustomISOs only warns about them
+        } ElseIf ($this.MissingISOLabs.Count -gt 0) {
             # ISOs are missing; say so, and point to making them before creating the VMs
             $Ready = "All prerequisites are satisfied, but custom ISOs are missing for " + [OZOLabPrerequisites]::JoinNames($this.MissingISOLabs) + ". "
-            $Next = "Next, for any of these labs that you're building, make the missing ISOs with ozo-lab-customize-isos (or get them from whoever did) and put them in your Downloads folder, then " + $CreateVMs
+            $Next = "Next, for any of these labs that you're building, make the missing ISOs with ozo-lab-customize-isos (or get them from whoever did) and put them in " + $this.DownloadsName + ", then " + $CreateVMs
         }
         # Determine if the mode is Customization
         If ($this.Mode -eq "Customization") {
@@ -2245,6 +2343,31 @@ Class OZOLabPrerequisites {
         }
         # Every step is satisfied, changed, declined or skipped; return 0
         return 0
+    }
+    # METHODS: GetHashMessage static method
+    static [String] GetHashMessage([String]$What,[Int64]$Length) {
+        # Set the culture that formats the size, so it reads the same on every computer
+        [System.Globalization.CultureInfo] $Culture = [System.Globalization.CultureInfo]::InvariantCulture
+        # Set the size in KB; a larger file gets MB or GB below
+        [String] $Size = [Math]::Ceiling($Length / 1KB).ToString("0",$Culture) + " KB"
+        # Determine if the file is at least 1 GB
+        If ($Length -ge 1GB) {
+            # File is at least 1 GB; set the size in GB
+            $Size = ($Length / 1GB).ToString("0.0",$Culture) + " GB"
+        # ElseIf determine if the file is at least 1 MB
+        } ElseIf ($Length -ge 1MB) {
+            # File is at least 1 MB; set the size in MB
+            $Size = ($Length / 1MB).ToString("0",$Culture) + " MB"
+        }
+        # Set the message
+        [String] $Message = "Checking the SHA-256 hash of the " + $What + " (" + $Size + ")"
+        # Determine if the file is at least 4 GB, as the Windows ISOs are; hashing one can take a minute or two
+        If ($Length -ge 4GB) {
+            # File is at least 4 GB; say that it can take a while
+            $Message += "; this can take a minute or two"
+        }
+        # Return the message
+        return ($Message + ".")
     }
     # METHODS: BuildRerunCommand static method
     static [String] BuildRerunCommand([String]$CommandText,[String]$Mode,[System.Collections.IDictionary]$Bound) {
@@ -2483,13 +2606,17 @@ Class OZOLabPrerequisites {
             Save-OZOLabDownload -Uri $Uri -OutFile $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial) -Activity ("Downloading " + (Split-Path -Path $Path -Leaf)) -ShowProgress:($this.NonInteractive -eq $false) -ErrorAction Stop
             # Determine if a hash is expected
             If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
-                # Hash is expected; compute it
+                # Hash is expected; log and compute it
+                [String] $Name = Split-Path -Path $Path -Leaf
+                $this.ozoLogger.Write([OZOLabPrerequisites]::GetHashMessage(("downloaded " + $Name),(New-Object -TypeName System.IO.FileInfo -ArgumentList $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial)).Length),"Information")
                 [String] $Actual = (Get-FileHash -LiteralPath $Partial -Algorithm SHA256 -ErrorAction Stop).Hash
                 # Determine if the hash doesn't match
                 If ($Actual -ne $Sha256) {
                     # Hash doesn't match; throw
                     throw ("the SHA-256 hash is " + $Actual + ", not " + $Sha256)
                 }
+                # Hash matches; log
+                $this.ozoLogger.Write(("The SHA-256 hash of " + $Name + " matches."),"Information")
             }
             # Set the full paths; .NET resolves a relative path against the process's folder, not PowerShell's
             [String] $PartialFullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial)

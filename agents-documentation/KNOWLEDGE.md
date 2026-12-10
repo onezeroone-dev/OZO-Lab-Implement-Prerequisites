@@ -113,7 +113,8 @@ They're in git history if needed.
   both `TestLabAcl` and `SetLabLayout`. `GetMissingLabItems` keeps its own
   list on purpose: older lab folders lack the Linux ones.
 - **Tests with the default `-CustomISOPaths`** must point `$Env:UserProfile`
-  at the TestDrive, or they read the real Downloads folder.
+  at the TestDrive, or they read the real Downloads folder. For another
+  desktop account, set `Profiles[<SID>]` in the fake host (`Get-OZOTestState`).
 - **Write-up links:** the help and the printed next steps point to
   `https://onezeroone.dev/ozo-lab-part-*`. The human renamed every post on
   2026-12-05, and the old URLs give 301. **Verified** 2026-12-05 (the
@@ -181,19 +182,41 @@ to scan for control characters after a scripted edit is in the global
   only inherited ACEs, so they take the root's new ones. **Inferred** that
   icacls propagates them; the last command below checks it. To repair an
   existing folder instead: `icacls "C:\ozo-lab\*" /reset /T /C` (never
-  `/reset` the root itself, which would inherit from `C:\` again).
+  `/reset` the root itself, which would inherit from `C:\` again). The
+  commands below now avoid the problem by setting permissions before extracting.
+
+- **The fixed version then locked the human out of `C:\ozo-lab` in File Explorer**
+  (2026-12-10). It gave access only to Administrators and SYSTEM, and the
+  operator's read access comes from the script (`SetLabLayout`), which didn't
+  get that far. So the commands now set the owner and permissions on the empty
+  folder before extracting, including the operator's read access, the same
+  entry the script gives the root (`icacls` RX is `ReadRights`, 0x1200A9:
+  **Verified** on a scratch folder). Everything extracted inherits it.
+  Replace `<COMPUTER>\<operator>` with the account the script will run for
+  (`-Member`, or the one running it): another account is refused.
+- **What stopped the script that time:** an elevated 5.1 run "hung" without
+  ever logging "Process starting". Cause unknown. A rerun worked: LabResources
+  Changed, every other step Satisfied. Checking the existing ISOs' hashes
+  (13 GB) takes minutes, with one line per ISO, so a quiet run after
+  "Process starting" isn't a hang. (**Verified**, the human's run.)
 
   ```powershell
+  # Edit this: the account the script will run for
+  $Operator = "<COMPUTER>\<operator>"
   $Src = "$HOME\Git\Orchestrator\OZO-Lab"
   $Zip = Join-Path $Env:TEMP "ozo-lab-development.zip"
   git -C $Src archive --format=zip --output=$Zip development
+  # Create the empty folder and set its owner and permissions first, so everything extracted inherits them
+  New-Item -ItemType Directory -Path "C:\ozo-lab" -ErrorAction Stop
+  icacls "C:\ozo-lab" /setowner "*S-1-5-32-544"
+  # Never add /T here: it would strip the inherited ACEs from every file (empty DACL)
+  icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "${Operator}:(OI)(CI)RX"
   Expand-Archive -LiteralPath $Zip -DestinationPath "C:\ozo-lab"
   # ISO normally comes with the release; Mount is optional, the script creates it (D19)
   New-Item -ItemType Directory -Path "C:\ozo-lab\ISO" -Force
+  # Extracted files may be owned by the account that ran this
   icacls "C:\ozo-lab" /setowner "*S-1-5-32-544" /T /C
-  # No /T here: it would strip the inherited ACEs from every file (empty DACL)
-  icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
-  # Check: should list BUILTIN\Administrators:(I)(F) and NT AUTHORITY\SYSTEM:(I)(F)
+  # Check: should list BUILTIN\Administrators:(I)(F), NT AUTHORITY\SYSTEM:(I)(F) and the operator:(I)(RX)
   icacls "C:\ozo-lab\Builds\Windows Client\Autounattend.xml"
   ```
 
