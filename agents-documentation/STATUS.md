@@ -7,7 +7,8 @@ custom ISOs, so a Linux-only lab works, while an explicit `-CustomISOPaths`
 that doesn't exist stays an error (D25). No lab switches here (D24). The
 closing message offers `-AD`, `-Linux` or both. Pins raised to OZO 1.9.1 and
 OZOLogger 1.2.1. Earlier that day: `-LinuxISOs`, and four editable Builds
-folders. **424/424 on 7 and 5.1, PSSA 0; Contesta hasn't audited any of it.**
+folders. **424/424 on 7 and 5.1, PSSA 0; Contesta, 2026-12-10: green and sound** for
+everything changed since 2026-12-08, with eight tests worth adding.
 The Live tests were edited, not run.
 
 This host's `C:\ozo-lab` has the old Builds folder names and is refused until
@@ -19,19 +20,16 @@ next steps: that folder's `STATUS.md`). This repo holds
 `ozo-lab-implement-prerequisites.ps1` **1.0.0** (unreleased), with
 `-Customization` and `-Installation` modes (D2-D5).
 
-**Tests:** 372/372 on pwsh 7, 5.1 and both with `-NonInteractive`, PSSA 0.
-**Contesta (2026-12-08): green and sound**, including D22 and the test
-doubles adapted to RSAT ServerManager (now on this host; KNOWLEDGE.md).
-Every D22 mutant killed; `-ErrorAction Stop` at `:815` is pinned by the
-static test `Tests/Unit/Script.Tests.ps1:63-72`.
-
 ## Blocker
 
 None.
 
 ## Next steps
 
-1. **Contesta** audits everything since 2026-12-08.
+1. **Pshelly:** add the eight tests in
+   [CONTESTA-2026-12-10.md](CONTESTA-2026-12-10.md), best first, and its two
+   small items. Then Contesta checks them.
+   **PaulBlart:** its one question.
 2. **Optional, low (Pshelly):** (a) NoPropagateInherit in `TestGrant` is
    untested: non-admin operator, NoPropagateInherit variants of the
    inherit-only Modify entry (expect Changed) and the 0x116 entry (expect

@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-10 (Contesta's audit: green and sound)
+
+- Agents: the consultant, Contesta.
+- 424/424 on 7 and 5.1, PSSA 0, no must-fix. Findings: CONTESTA-2026-12-10.md.
+
 ## 2026-12-10 (missing ISOs only warn; pins)
 
 - Agents: the consultant, Pshelly (two copies).
