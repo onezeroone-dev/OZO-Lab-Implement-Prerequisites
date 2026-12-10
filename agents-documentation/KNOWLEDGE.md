@@ -41,7 +41,7 @@ They're in git history if needed.
 - `Tests/Unit/Script.Tests.ps1` reads the comment-based help, so run the
   suite after any change to the help, even a documentation-only one.
 - **Live tests** (opt-in, never run yet): `Tests\Live\Live.Tests.ps1`, 11
-  tests. They need an elevated shell, OZO 1.8.0 (dot-sourcing the script
+  tests. They need an elevated shell, OZO 1.9.1 and OZOLogger 1.2.1 (dot-sourcing the script
   hits `#Requires`) and `OZO_LIVE_TESTS=1`. The folder, ownership and
   junction tests run alone with
   `Invoke-Pester -Path .\Tests\Live -Tag Live -Output Detailed`; the two
@@ -50,14 +50,15 @@ They're in git history if needed.
 - Lint: `Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1`:
   0 findings. **Verified** 2026-12-05 (PSScriptAnalyzer 1.25.0).
 - Local tooling on ZA-XPS-8940: Pester 6.2.0, PSScriptAnalyzer 1.25.0,
-  OZO 1.8.0, OZOLogger 1.1.0. **Verified** 2026-12-05.
+  OZO 1.9.1, OZOLogger 1.2.1. **Verified** 2026-12-10 (the modules; the
+  other two 2026-12-05).
 - A real run downloads several GB, installs the ADK, enables Hyper-V and
   creates `C:\ozo-lab`. Don't run it on the workstation as a test.
   **Inferred** from the code.
 
 ## Architecture and key facts
 
-- Version 1.0.0. `#Requires -Version 5.1`, OZO 1.8.0, OZOLogger 1.1.0,
+- Version 1.0.0. `#Requires -Version 5.1`, OZO 1.9.1, OZOLogger 1.2.1,
   `-RunAsAdministrator` (`ozo-lab-implement-prerequisites.ps1:1-3`).
   **Verified**.
 - **Release pin:** `-LabReleaseCommit` defaults to `SET-AT-RELEASE`

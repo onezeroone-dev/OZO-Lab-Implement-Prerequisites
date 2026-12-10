@@ -158,3 +158,17 @@ supersedes the old one, and note that in the old entry.
 ## D23: Windows build folders renamed (2026-12-09)
 
 - **Decision (the human):** `Builds\Windows Client` and `Builds\Windows Server` replace `Builds\Client` and `Builds\Server`. Older entries here use the old names. No fallback: nothing with the old names was released, and the lab folder is refilled at each rebuild.
+
+## D24: No lab switches on this script (2026-12-10)
+
+- **Decision (the human):** This script takes no `-AD` or `-Linux` switch; `-Customization` always prepares for both labs. The prerequisites apply to every version of the lab, and the operator chooses which lab when customizing ISOs (`ozo-lab-customize-isos`) and creating VMs (`ozo-lab-create-vms`).
+
+## D25: Missing default custom ISOs only warn (2026-12-10)
+
+- **Decision (the human):** without `-CustomISOPaths`, `-Installation` checks all four default custom ISOs in Downloads and only warns about missing ones, naming the lab each is for; it never fails over them. A missing path given with `-CustomISOPaths` still fails (exit 1).
+- **Why:** someone must be able to install only the Linux lab (or only the Active Directory lab). `ozo-lab-create-vms` reports a VM whose ISO is missing.
+- **Details:** the step is Satisfied (the consultant's choice), and its message and the Summary name the labs. The Summary still starts "All prerequisites are satisfied", the phrase the README tells operators to wait for. The lab comes from the file name's prefix (`OZO-AD-Lab-`, `OZO-Linux-Lab-`).
+
+## D26: D21's race, corrected reasoning (2026-12-10)
+
+- D21 accepted the check-then-move race as Low because the file name is fixed. PaulBlart found that incomplete (OZO-Lab-Customize-ISOs D16, F2): object-manager links can choose the destination's full name. The human re-accepted the same race as Low in Customize-ISOs with the corrected reason, but **hasn't been asked about `SaveOperatorCopy` here**; only the human can accept it.

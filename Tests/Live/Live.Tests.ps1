@@ -10,7 +10,7 @@
 
     Manual check for rebuild day (not automated): on the AD lab's Windows 11 client, sign in as a standard domain user, open PowerShell as administrator with domain admin credentials (over the shoulder), and run ozo-lab-implement-prerequisites -Installation. Expect a prompt naming both accounts; Y must add the standard user (check with Get-LocalGroupMember -SID S-1-5-32-578), and a rerun after signing out and in must not prompt again. Repeat with -WhatIf (no prompt; the Declined message names the -Member command) and with pwsh -NonInteractive (no prompt; the elevated account is added).
 
-    The tests dot-source the script to load its class without running it, so OZO 1.8.0 must be installed. They create two folders under $Env:TEMP, one of them holding junctions that point only inside it, and remove both in AfterAll, removing the junctions first. They never run either installer, never enable a feature and never touch the network configuration.
+    The tests dot-source the script to load its class without running it, so OZO 1.9.1 and OZOLogger 1.2.1 must be installed. They create two folders under $Env:TEMP, one of them holding junctions that point only inside it, and remove both in AfterAll, removing the junctions first. They never run either installer, never enable a feature and never touch the network configuration.
     .PARAMETER AdkInstaller
     Specifies a real Windows ADK installer, which the check must accept.
     .PARAMETER WdkInstaller

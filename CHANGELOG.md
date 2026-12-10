@@ -2,10 +2,12 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-10|1.0.0|Changed: `-Installation` only warns about custom ISOs missing from your *Downloads* folder, naming the lab each is for, so you can install one lab without the other's ISOs. The closing message says to make the missing ones first. A missing ISO given with `-CustomISOPaths` is still an error.|
+|2026-Dec-10|1.0.0|Changed: the closing message of `-Installation` names `ozo-lab-create-vms -Linux` as well as `-AD`.|
+|2026-Dec-10|1.0.0|Changed: requires OZO 1.9.1 and OZOLogger 1.2.1.|
 |2026-Dec-09|1.0.0|Added: `-Customization` downloads the Linux lab's ISOs, AlmaLinux 10.3 and Debian 13.8.0, into the lab's `ISO` folder as `almalinux.iso` and `debian.iso`, and reports them as the step `LinuxISOs`. `-LinuxISOs` changes which ones; a source's `Uri` can be a list of addresses to try in order.|
 |2026-Dec-09|1.0.0|Added: the operator can also edit `Builds\AlmaLinux` and `Builds\Debian`. The script warns if the lab folder doesn't have them.|
-|2026-Dec-09|1.0.0|Added: `-Installation` warns, without failing, if `OZO-Linux-Lab-AlmaLinux.iso` or `OZO-Linux-Lab-Debian.iso` isn't in your *Downloads* folder.|
-|2026-Dec-09|1.0.0|Changed: the default `-CustomISOPaths` are `OZO-AD-Lab-Windows-Client.iso` and `OZO-AD-Lab-Windows-Server.iso`, the names the customized ISOs now have.|
+|2026-Dec-09|1.0.0|Changed: the default `-CustomISOPaths` are the four customized ISOs' names: `OZO-AD-Lab-Windows-Client.iso`, `OZO-AD-Lab-Windows-Server.iso`, `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`.|
 |2026-Dec-08|1.0.0|Security: an existing lab folder where the operator has more access to `Builds\Client` or `Builds\Server` themselves than the script gives (for example, permission to delete them) is refused with the `icacls` command that removes the operator's permissions; run the script again afterwards to give back the access it needs. If the operator is a local administrator, the script only warns.|
 |2026-Dec-07|1.0.0|Fixed: File Explorer's New menu in `Builds\Client` and `Builds\Server` offered only Folder for the operator. The operator now also gets WriteAttributes and WriteExtendedAttributes on those two folders themselves (still no Delete or permission changes). A lab folder set up earlier gets them on the next run, reported as Changed.|
 |2026-Dec-07|1.0.0|Security: a copy saved with `-WinAdkPath` or `-LabZipPath` is made in the administrators-only temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved into place; a path inside a junction or symbolic link is refused with a warning, and a hard link at the path is replaced without touching the file it leads to.|

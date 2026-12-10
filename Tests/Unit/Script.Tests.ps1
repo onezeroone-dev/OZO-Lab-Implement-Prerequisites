@@ -48,14 +48,14 @@ Describe "Script file" {
     It "spells every return keyword in lowercase" {
         @($script:Tokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Return -and $_.Text -cne "return" }).Count | Should -Be 0
     }
-    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.8.0 (the Get-OZOYesNo fix) and OZOLogger 1.1.0" {
+    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.9.1 and OZOLogger 1.2.1" {
         $Requirements = $script:Ast.ScriptRequirements
         $Requirements.IsElevationRequired | Should -BeTrue
         $Requirements.RequiredPSVersion | Should -Be ([Version]"5.1")
         $Modules = @{}
         ForEach ($Module in $Requirements.RequiredModules) { $Modules[$Module.Name] = $Module.Version }
-        $Modules["OZO"] | Should -Be ([Version]"1.8.0")
-        $Modules["OZOLogger"] | Should -Be ([Version]"1.1.0")
+        $Modules["OZO"] | Should -Be ([Version]"1.9.1")
+        $Modules["OZOLogger"] | Should -Be ([Version]"1.2.1")
     }
     It "sets strict mode" {
         $script:Text | Should -Match '(?m)^Set-StrictMode -Version Latest'

@@ -59,6 +59,7 @@ Describe "ozo-lab-implement-prerequisites" {
         It "points each mode to its own next step" -ForEach @(
             @{ Mode = "Customization"; Pattern = "ozo-lab-customize-isos" }
             @{ Mode = "Installation"; Pattern = "ozo-lab-create-vms -AD" }
+            @{ Mode = "Installation"; Pattern = "ozo-lab-create-vms -Linux" }
         ) {
             $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode $Mode)
             (Get-Step $Run "Summary").Message | Should -Match ([Regex]::Escape($Pattern))
@@ -1685,7 +1686,7 @@ Describe "ozo-lab-implement-prerequisites" {
     }
 
     Describe "Custom ISOs (installation hand-over)" {
-        It "fails and names the missing ISO and how to get it" {
+        It "fails when an ISO given with -CustomISOPaths is missing, and names it and how to get it" {
             $Parameters = New-OZOTestEnvironment -Mode Installation
             Remove-Item -LiteralPath $Parameters.CustomISOPaths[1]
             $Run = Invoke-Run -Parameters $Parameters
@@ -1693,6 +1694,14 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape($Parameters.CustomISOPaths[1]))
             (Get-Step $Run "CustomISOs").Message | Should -Match "ozo-lab-customize-isos"
             (Get-Step $Run "CustomISOs").Message | Should -Not -Match ([Regex]::Escape($Parameters.CustomISOPaths[0]))
+            (Get-Step $Run "Summary").Status | Should -Be "Failed"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "fails when a Linux ISO given with -CustomISOPaths is missing" {
+            $Path = Join-Path -Path (Split-Path -Path (New-OZOTestEnvironment -Mode Installation).CustomISOPaths[0] -Parent) -ChildPath "OZO-Linux-Lab-Debian.iso"
+            $Run = Invoke-Run -Parameters @{ Installation = $true; CustomISOPaths = $Path }
+            (Get-Step $Run "CustomISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape("Missing the custom ISOs " + $Path + "."))
             $Run.ExitCode | Should -Be 1
         }
         Context "with the default paths" {
@@ -1706,9 +1715,9 @@ Describe "ozo-lab-implement-prerequisites" {
                 ForEach ($Name in @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso", "OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso")) {
                     $null = New-Item -ItemType File -Path (Join-Path -Path $script:Downloads -ChildPath $Name)
                 }
-                # Get-LinuxWarning function; returns the warnings about the Linux lab's ISOs
-                Function Get-LinuxWarning {
-                    Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*Linux lab's custom ISOs*" }
+                # Get-ISOWarning function; returns the warnings about missing custom ISOs
+                Function Get-ISOWarning {
+                    Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*custom ISOs*" }
                 }
             }
             AfterEach {
@@ -1717,31 +1726,57 @@ Describe "ozo-lab-implement-prerequisites" {
             It "is satisfied, with no warning, when all four ISOs are there" {
                 $Run = Invoke-Run -Parameters @{ Installation = $true }
                 (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
-                @(Get-LinuxWarning).Count | Should -Be 0
-            }
-            It "only warns when <_> is missing" -ForEach @("OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso") {
-                Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath $_)
-                $Run = Invoke-Run -Parameters @{ Installation = $true }
-                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
+                @(Get-ISOWarning).Count | Should -Be 0
+                (Get-Step $Run "Summary").Message | Should -BeLike "All prerequisites are satisfied. Next, create the lab VMs: *"
                 $Run.ExitCode | Should -Be 0
-                $Warnings = @(Get-LinuxWarning)
-                $Warnings.Count | Should -Be 1
-                $Warnings[0] | Should -Match ([Regex]::Escape("ISOs " + (Join-Path -Path $script:Downloads -ChildPath $_) + ". You need them only for the Linux lab"))
             }
-            It "still fails when <_> is missing" -ForEach @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso") {
-                $Path = Join-Path -Path $script:Downloads -ChildPath $_
+            It "only warns, naming the ISO and its lab, when <File> is missing" -ForEach @(
+                @{ File = "OZO-AD-Lab-Windows-Client.iso"; Lab = "Active Directory lab" }
+                @{ File = "OZO-AD-Lab-Windows-Server.iso"; Lab = "Active Directory lab" }
+                @{ File = "OZO-Linux-Lab-AlmaLinux.iso"; Lab = "Linux lab" }
+                @{ File = "OZO-Linux-Lab-Debian.iso"; Lab = "Linux lab" }
+            ) {
+                # The key is File, because the BeforeEach loop sets $Name
+                $Path = Join-Path -Path $script:Downloads -ChildPath $File
                 Remove-Item -LiteralPath $Path
                 $Run = Invoke-Run -Parameters @{ Installation = $true }
-                (Get-Step $Run "CustomISOs").Status | Should -Be "Failed"
-                (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape("Missing the custom ISOs " + $Path + "."))
-                @(Get-LinuxWarning).Count | Should -Be 0
-                $Run.ExitCode | Should -Be 1
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                (Get-Step $Run "CustomISOs").Message | Should -Be ("Custom ISOs are missing for the " + $Lab + ". You need only the ISOs for the lab you're building.")
+                $Warnings = @(Get-ISOWarning)
+                $Warnings.Count | Should -Be 1
+                $Warnings[0] | Should -BeLike ("Missing custom ISOs for the " + $Lab + ": " + $Path + ". *")
+                $Warnings[0] | Should -Match "ozo-lab-customize-isos makes them"
+                $Run.ExitCode | Should -Be 0
             }
-            It "doesn't look for the Linux ISOs when -CustomISOPaths is given" {
-                Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath "OZO-Linux-Lab-Debian.iso")
+            It "only warns, and says to make the ISOs first, when <Case>" -ForEach @(
+                @{ Case = "only the Linux ISOs are there"; Missing = @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso"); Ad = $true; Linux = $false; Labs = "the Active Directory lab" }
+                @{ Case = "only the Active Directory ISOs are there"; Missing = @("OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso"); Ad = $false; Linux = $true; Labs = "the Linux lab" }
+                @{ Case = "all four are missing"; Missing = @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso", "OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso"); Ad = $true; Linux = $true; Labs = "the Active Directory lab and the Linux lab" }
+            ) {
+                ForEach ($Name in $Missing) { Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath $Name) }
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                # One warning lists each missing ISO under its lab, and no lab whose ISOs are there
+                $Warnings = @(Get-ISOWarning)
+                $Warnings.Count | Should -Be 1
+                $Windows = Join-Path -Path $script:Downloads -ChildPath "OZO-AD-Lab-Windows-"
+                $LinuxStart = Join-Path -Path $script:Downloads -ChildPath "OZO-Linux-Lab-"
+                $Warnings[0].Contains("for the Active Directory lab: " + $Windows + "Client.iso and " + $Windows + "Server.iso") | Should -Be $Ad
+                $Warnings[0].Contains("for the Linux lab: " + $LinuxStart + "AlmaLinux.iso and " + $LinuxStart + "Debian.iso") | Should -Be $Linux
+                $Warnings[0].Contains("Active Directory") | Should -Be $Ad
+                $Warnings[0].Contains("Linux") | Should -Be $Linux
+                # The summary puts the missing ISOs before the VMs
+                (Get-Step $Run "Summary").Status | Should -Be "Satisfied"
+                (Get-Step $Run "Summary").Message | Should -BeLike ("All prerequisites are satisfied, but custom ISOs are missing for " + $Labs + ". Next, * ozo-lab-customize-isos *, then create the lab VMs: *")
+                $Run.ExitCode | Should -Be 0
+            }
+            It "looks only at the given ISOs when -CustomISOPaths is given" {
+                ForEach ($Name in @("OZO-AD-Lab-Windows-Client.iso", "OZO-Linux-Lab-Debian.iso")) { Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath $Name) }
                 $Run = Invoke-Run -Parameters $script:Parameters
                 (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
-                @(Get-LinuxWarning).Count | Should -Be 0
+                @(Get-ISOWarning).Count | Should -Be 0
+                (Get-Step $Run "Summary").Message | Should -BeLike "All prerequisites are satisfied. Next, create the lab VMs: *"
             }
         }
     }

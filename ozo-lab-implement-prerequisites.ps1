@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.8.0"},@{ModuleName="OZOLogger";ModuleVersion="1.1.0"}
+#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.9.1"},@{ModuleName="OZOLogger";ModuleVersion="1.2.1"}
 #Requires -RunAsAdministrator
 
 <#PSScriptInfo
@@ -27,7 +27,7 @@
 
     -Customization prepares a host to build the custom ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, where that account can edit the answer files and build scripts in Builds, downloads the Windows evaluation ISOs and the Linux ISOs, and creates the lab network. Then ozo-lab-customize-isos builds the custom ISOs, which you hand to whoever installs the lab: OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso for the Active Directory lab, and OZO-Linux-Lab-AlmaLinux.iso and OZO-Linux-Lab-Debian.iso for the Linux lab. The Windows ISOs contain Microsoft's evaluation software, so hand them only to people building the lab for the same organisation as you, and don't publish them. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
-    -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks that the two custom Windows ISOs from the customization step are present (and warns if the two Linux ones are not), and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+    -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks for the custom ISOs from the customization step (and warns, without failing, about any that are missing, because you need only the ones for the lab you're building), and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
     Every step checks first and changes only what is missing, so you can run the script again at any time. The lab network is the internal switch "OZO Lab NAT" with the host address 172.16.1.1/24 and a NAT for 172.16.1.0/24. A host that already has the older "OZO AD Lab NAT" switch keeps using it. If both switches exist, the script stops and asks you to choose one with -InternalSwitchName.
 
@@ -75,7 +75,7 @@
     .PARAMETER LinuxISOs
     Specifies the Linux ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is a hashtable with the keys Uri (a URI, or a list of URIs to try in order) and Sha256 (required). Hashes are checked as for -EvaluationISOs. The default downloads the AlmaLinux 10.3 boot ISO as almalinux.iso and the Debian 13.8.0 network installation ISO as debian.iso, the only versions that ozo-lab-customize-isos can customize.
     .PARAMETER CustomISOPaths
-    Specifies the custom ISOs that the installation needs. Installation only. The default is OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso in your Downloads folder; with the default, the script also warns if OZO-Linux-Lab-AlmaLinux.iso or OZO-Linux-Lab-Debian.iso isn't there, because only the Linux lab needs them.
+    Specifies the custom ISOs to check for. Installation only. The default is all four in your Downloads folder: OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso for the Active Directory lab, and OZO-Linux-Lab-AlmaLinux.iso and OZO-Linux-Lab-Debian.iso for the Linux lab. With the default, the script only warns about missing ISOs, because you need only the ones for the lab you're building. If you give paths, an ISO that isn't there fails the step.
     .PARAMETER WhatIf
     Shows what the script would change without changing anything. The checks still run. The script doesn't offer to restart.
     .PARAMETER Confirm
@@ -101,7 +101,7 @@
     .INPUTS
     None. You can't pipe objects to this script.
     .OUTPUTS
-    PSCustomObject. One OZOLabPrerequisiteResult object per step, with the properties Step, Status and Message, followed by one for the Summary step. If an unexpected error stops the run, a Failed result for the step Unexpected comes before the Summary. Status is Satisfied (nothing to do), Changed, RestartRequired, Declined (-WhatIf, or the confirmation was declined), Skipped (an earlier step must finish first) or Failed.
+    PSCustomObject. One OZOLabPrerequisiteResult object per step, with the properties Step, Status and Message, followed by one for the Summary step. If an unexpected error stops the run, a Failed result for the step Unexpected comes before the Summary. Status is Satisfied (nothing to do; the CustomISOs step also reports this when it only warns about missing ISOs), Changed, RestartRequired, Declined (-WhatIf, or the confirmation was declined), Skipped (an earlier step must finish first) or Failed.
     .LINK
     https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/README.md
     .LINK
@@ -109,7 +109,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.9.1 and OZOLogger 1.2.1 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -163,9 +163,11 @@ Param (
             Sha256 = "3770C7A54890F7574A68A8B402E553806A81D6BCCFB379554CAAD3A9A857931E"
         }
     },
-    [Parameter(Mandatory=$false,ParameterSetName="Installation",HelpMessage="Specifies the custom ISOs that the installation needs.")][ValidateNotNullOrEmpty()][String[]]$CustomISOPaths = @(
+    [Parameter(Mandatory=$false,ParameterSetName="Installation",HelpMessage="Specifies the custom ISOs to check for.")][ValidateNotNullOrEmpty()][String[]]$CustomISOPaths = @(
         (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Windows-Client.iso"),
-        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Windows-Server.iso")
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Windows-Server.iso"),
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-AlmaLinux.iso"),
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-Debian.iso")
     )
 )
 # Use strict mode to catch uninitialized variables and missing properties
@@ -390,6 +392,8 @@ Class OZOLabPrerequisites {
     Hidden [String] $LegacySwitchName = "OZO AD Lab NAT"
     Hidden [String] $RerunCommand = $null
     Hidden [String] $TempDirectory = $null
+    # PROPERTIES: Hidden String Lists
+    Hidden [System.Collections.Generic.List[String]] $MissingISOLabs = @()
     # PROPERTIES: Booleans
     [Boolean] $RestartPending = $false
     # PROPERTIES: Int32s
@@ -1830,22 +1834,30 @@ Class OZOLabPrerequisites {
         [String] $Step = "CustomISOs"
         [String[]] $Missing = @($this.Settings.CustomISOPaths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
         # Determine if any ISO is missing
-        If ($Missing.Count -gt 0) {
-            # ISOs are missing; record the failure
-            $this.AddResult($Step,"Failed",("Missing the custom ISOs " + ($Missing -join ", ") + ". Get them from whoever built them with ozo-lab-customize-isos, put them there or pass -CustomISOPaths, and run this script again."))
-        } Else {
+        If ($Missing.Count -eq 0) {
             # ISOs are present; record them as satisfied
             $this.AddResult($Step,"Satisfied","The custom ISOs are present.")
-        }
-        # Determine if -CustomISOPaths was not given; the Linux lab is optional, so its ISOs only get a warning
-        If ($this.CustomISOPathsBound -eq $false) {
-            # -CustomISOPaths was not given; find the missing Linux ISOs
-            [String[]] $MissingLinux = @($this.Settings.CustomLinuxISOPaths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
-            # Determine if any is missing
-            If ($MissingLinux.Count -gt 0) {
-                # ISOs are missing; warn
-                $this.ozoLogger.Write(("Missing the Linux lab's custom ISOs " + ($MissingLinux -join ", ") + ". You need them only for the Linux lab: get them from whoever built them with ozo-lab-customize-isos and put them there."),"Warning")
+        # ElseIf determine if -CustomISOPaths was given
+        } ElseIf ($this.CustomISOPathsBound -eq $true) {
+            # -CustomISOPaths was given, so the operator asked for these ISOs; record the failure
+            $this.AddResult($Step,"Failed",("Missing the custom ISOs " + ($Missing -join ", ") + ". Get them from whoever built them with ozo-lab-customize-isos, put them there or pass -CustomISOPaths, and run this script again."))
+        } Else {
+            # -CustomISOPaths was not given, and the operator may be building only one lab; sort the missing ISOs by lab
+            [System.Collections.Generic.List[String]] $Lists = @()
+            # Iterate over the labs
+            ForEach ($Lab in @(@{ Name = "the Active Directory lab"; Prefix = "OZO-AD-Lab-" },@{ Name = "the Linux lab"; Prefix = "OZO-Linux-Lab-" })) {
+                # Find this lab's missing ISOs, by the start of their names
+                [String[]] $LabMissing = @($Missing | Where-Object { (Split-Path -Path $_ -Leaf).StartsWith($Lab.Prefix,[StringComparison]::OrdinalIgnoreCase) })
+                # Determine if any is missing
+                If ($LabMissing.Count -gt 0) {
+                    # ISOs are missing; keep the lab for the summary, and list its ISOs
+                    $this.MissingISOLabs.Add($Lab.Name)
+                    $Lists.Add(("for " + $Lab.Name + ": " + [OZOLabPrerequisites]::JoinNames($LabMissing)))
+                }
             }
+            # Warn about the missing ISOs, and record the step as satisfied
+            $this.ozoLogger.Write(("Missing custom ISOs " + ($Lists -join "; ") + ". You need only the ISOs for the lab you're building. ozo-lab-customize-isos makes them: run it on a computer prepared with -Customization, or get the ISOs from whoever did, and put them there."),"Warning")
+            $this.AddResult($Step,"Satisfied",("Custom ISOs are missing for " + [OZOLabPrerequisites]::JoinNames($this.MissingISOLabs) + ". You need only the ISOs for the lab you're building."))
         }
     }
     # METHODS: StepNetwork method
@@ -2145,8 +2157,16 @@ Class OZOLabPrerequisites {
         # Collect the failed and declined steps
         [String[]] $Failed = @($this.Results | Where-Object { $_.Status -eq "Failed" } | ForEach-Object { $_.Step })
         [String[]] $Declined = @($this.Results | Where-Object { $_.Status -eq "Declined" } | ForEach-Object { $_.Step })
-        # Set the next step for the Installation mode
-        [String] $Next = "Next, run ozo-lab-create-vms -AD to create the lab VMs; see https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/ ."
+        # Set the status and the next step for the Installation mode
+        [String] $Ready = "All prerequisites are satisfied. "
+        [String] $CreateVMs = "create the lab VMs: run ozo-lab-create-vms -AD for the Active Directory lab, ozo-lab-create-vms -Linux for the Linux lab, or ozo-lab-create-vms for both; see https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/ ."
+        [String] $Next = "Next, " + $CreateVMs
+        # Determine if any lab's custom ISOs are missing; StepCustomISOs only warns about them
+        If ($this.MissingISOLabs.Count -gt 0) {
+            # ISOs are missing; say so, and point to making them before creating the VMs
+            $Ready = "All prerequisites are satisfied, but custom ISOs are missing for " + [OZOLabPrerequisites]::JoinNames($this.MissingISOLabs) + ". "
+            $Next = "Next, for any of these labs that you're building, make the missing ISOs with ozo-lab-customize-isos (or get them from whoever did) and put them in your Downloads folder, then " + $CreateVMs
+        }
         # Determine if the mode is Customization
         If ($this.Mode -eq "Customization") {
             # Mode is Customization; point to the ISO customization and the hand-over
@@ -2180,7 +2200,7 @@ Class OZOLabPrerequisites {
             $this.AddResult("Summary","Declined",("Nothing was changed for: " + ($Declined -join ", ") + "." + $RemovalNote))
         } Else {
             # Everything is satisfied; point to the next step
-            $this.AddResult("Summary","Satisfied",("All prerequisites are satisfied. " + $Next + $RemovalNote))
+            $this.AddResult("Summary","Satisfied",($Ready + $Next + $RemovalNote))
         }
     }
     # METHODS: TestNonInteractive static method
@@ -2483,10 +2503,6 @@ If ($MyInvocation.InvocationName -ne ".") {
         EvaluationISOs     = $EvaluationISOs
         LinuxISOs          = $LinuxISOs
         CustomISOPaths     = $CustomISOPaths
-        CustomLinuxISOPaths = @(
-            (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-AlmaLinux.iso"),
-            (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-Debian.iso")
-        )
         Member             = $Member
     }
     # Set the command to show for running again: the bare name if this script is found on the PATH, otherwise its full path

@@ -5,13 +5,13 @@ This script prepares a Windows Hyper-V host for the One Zero One (OZO) Lab, a di
 
 Building the lab has two roles, which can be different people on different computers:
 
-- **The customization operator** builds the two custom Windows installer ISOs once, and keeps them or hands them to installation operators in the same organisation.
-- **The installation operator** takes those two ISOs and builds the lab VMs (virtual machines) from them. Any number of people can start here, without doing the customization themselves.
+- **The customization operator** builds the custom installer ISOs once, and keeps them or hands them to installation operators in the same organisation.
+- **The installation operator** takes those ISOs and builds the lab VMs (virtual machines) from them: the Active Directory lab, the Linux lab or both. Any number of people can start here, without doing the customization themselves.
 
 The script has one mode for each role. Choose `-Customization` or `-Installation`; you can't use both at once. Each mode's section below stands on its own, so start at the one for your role:
 
 - If you're building the custom ISOs, start at [Customization mode](#customization-mode).
-- If someone has given you the two custom ISOs, start at [Installation mode](#installation-mode).
+- If someone has given you the custom ISOs, start at [Installation mode](#installation-mode).
 
 Every step checks first and changes only what's missing, so you can run the script again at any time.
 
@@ -20,7 +20,7 @@ This script replaces `ozo-ad-lab-implement-customization-prerequisites` and `ozo
 ## Prerequisites
 - A computer that can run Hyper-V: Windows 10 or 11 Pro, Enterprise or Education, with virtualization turned on in the firmware. Windows Server is also supported, but hasn't been tested yet; see [Windows Server hosts](#windows-server-hosts).
 - Windows PowerShell 5.1 or PowerShell 7, run as Administrator, in a session that a person is signed in to (not a scheduled task or a service).
-- The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.8.0 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.1.0 or later.
+- The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.9.1 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.2.1 or later.
 - For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools, two Windows evaluation ISOs and two Linux ISOs, which together are several gigabytes.
 
 ## Installing the script
@@ -34,7 +34,7 @@ Install-Script -Name ozo-lab-implement-prerequisites
 For the full help, including every parameter, run `Get-Help ozo-lab-implement-prerequisites -Full`.
 
 ## Customization mode
-This section is for the customization operator: the person who builds the two custom ISOs.
+This section is for the customization operator: the person who builds the custom ISOs.
 
 ### What it does
 In this order, the customization mode:
@@ -69,22 +69,22 @@ These files are the hand-over. Give them to whoever installs the lab, or keep th
 The Windows ISOs contain Microsoft's evaluation software, so Microsoft's licence terms for it apply. Hand them only to people building the lab for the same organisation as you; anyone else should download the evaluation ISOs and build their own. Don't publish them.
 
 ## Installation mode
-This section is for the installation operator: the person who builds the lab VMs from the two custom ISOs. You don't need to have run the customization mode.
+This section is for the installation operator: the person who builds the lab VMs from the custom ISOs. You don't need to have run the customization mode.
 
 ### Before you start: the custom ISOs
-You need the two custom ISOs from whoever did the customization:
+You need the custom ISOs for the lab you're building, from whoever did the customization:
 
-- `OZO-AD-Lab-Windows-Client.iso`
-- `OZO-AD-Lab-Windows-Server.iso`
+- **The Active Directory lab:** `OZO-AD-Lab-Windows-Client.iso` and `OZO-AD-Lab-Windows-Server.iso`
+- **The Linux lab:** `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`
 
-Put them in your *Downloads* folder, or pass their paths with `-CustomISOPaths`. The script checks that both are there; if they aren't, it says which is missing. For the Linux lab, also put `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso` in your *Downloads* folder; unless you give `-CustomISOPaths`, the script warns if they're missing, but doesn't fail.
+Put them in your *Downloads* folder. The script checks for all four and warns about any that are missing, but doesn't fail, because you may be building only one lab. If you keep them somewhere else, pass the paths of the ones you need with `-CustomISOPaths`; the script then checks only those, and fails if one is missing.
 
 ### What it does
 In this order, the installation mode:
 
 1. enables Hyper-V (a restart is needed the first time; see [Restarts](#restarts));
 2. adds an account to the Hyper-V Administrators group, so you can run the lab without elevating (see [Hyper-V Administrators membership](#hyper-v-administrators-membership));
-3. checks that the two custom ISOs are present;
+3. checks for the custom ISOs, and warns about any that are missing;
 4. creates the lab network (see [The lab network](#the-lab-network)).
 
 ### Run it
@@ -92,7 +92,7 @@ In this order, the installation mode:
 ozo-lab-implement-prerequisites -Installation
 ```
 
-If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied". Next, create the lab VMs with `ozo-lab-create-vms -AD`, as described in [OZO Lab Part III: Create the Virtual Machines](https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/).
+If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied". If it adds that custom ISOs are missing for a lab you're building, put them in your *Downloads* folder first. Next, create the lab VMs, as described in [OZO Lab Part III: Create the Virtual Machines](https://onezeroone.dev/ozo-lab-part-iii-create-the-virtual-machines/): run `ozo-lab-create-vms -AD` for the Active Directory lab, `ozo-lab-create-vms -Linux` for the Linux lab, or `ozo-lab-create-vms` for both.
 
 ## Syntax
 ### Customization
@@ -162,7 +162,7 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 |`LabReleaseCommit`|Customization|Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. If you change `-LabReleaseUri`, give the matching commit too.|The commit of the tested release|
 |`EvaluationISOs`|Customization|Specifies the evaluation ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a URI, or a hashtable with the keys `Uri` and `Sha256`.|Windows 11 Enterprise and Windows Server 2025 evaluation, build 26100.1742, with their SHA-256 hashes|
 |`LinuxISOs`|Customization|Specifies the Linux ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a hashtable with the keys `Uri` (a URI, or a list of URIs to try in order) and `Sha256` (required).|AlmaLinux 10.3 as `almalinux.iso` and Debian 13.8.0 as `debian.iso`, with their SHA-256 hashes|
-|`CustomISOPaths`|Installation|Specifies the custom ISOs that the installation needs.|`OZO-AD-Lab-Windows-Client.iso` and `OZO-AD-Lab-Windows-Server.iso` in your *Downloads* folder|
+|`CustomISOPaths`|Installation|Specifies the custom ISOs to check for. With the default, missing ISOs only get a warning; a path you give must exist.|All four custom ISOs in your *Downloads* folder: `OZO-AD-Lab-Windows-Client.iso`, `OZO-AD-Lab-Windows-Server.iso`, `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso`|
 |`WhatIf`|Both|Shows what the script would change without changing anything. The checks still run, and the script doesn't offer to restart.|Off|
 |`Confirm`|Both|Prompts you for confirmation before each change.|Off|
 
@@ -179,7 +179,7 @@ This command prepares the host for the customization operator: Hyper-V, the ADK 
 ozo-lab-implement-prerequisites -Installation
 ```
 
-This command prepares the host for the installation operator, with the two custom ISOs in your *Downloads* folder.
+This command prepares the host for the installation operator, with the custom ISOs in your *Downloads* folder.
 
 ### Example 3: Use custom ISOs from another folder
 ```powershell
@@ -309,7 +309,7 @@ The script writes one `OZOLabPrerequisiteResult` object (a `PSCustomObject`) to 
 
 |Status|Meaning|
 |------|-------|
-|`Satisfied`|Nothing to do; the prerequisite was already in place.|
+|`Satisfied`|Nothing to do; the prerequisite was already in place. The `CustomISOs` step also reports this when it only warns about missing ISOs; its message says which lab they're for.|
 |`Changed`|The script made the change.|
 |`RestartRequired`|The change needs a restart to finish.|
 |`Declined`|Nothing was changed, because of `-WhatIf` or a declined confirmation.|
@@ -362,7 +362,7 @@ Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
 ```
 
 ### Live tests
-The live tests in `Tests\Live` check what the test doubles can't, on a real disk: the administrators-only permissions and owner of a new folder; that an existing lab folder is trusted or refused correctly, including one owned by the running account, one that other accounts can change, one that holds a junction, one that is a junction, and one with a junction directly under `Mount`, which is accepted because `Mount` is checked but not searched; and the ADK installer check against real Microsoft downloads. They need an elevated session and the OZO 1.8.0 module, and you opt in by setting `OZO_LIVE_TESTS` to `1`. They create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
+The live tests in `Tests\Live` check what the test doubles can't, on a real disk: the administrators-only permissions and owner of a new folder; that an existing lab folder is trusted or refused correctly, including one owned by the running account, one that other accounts can change, one that holds a junction, one that is a junction, and one with a junction directly under `Mount`, which is accepted because `Mount` is checked but not searched; and the ADK installer check against real Microsoft downloads. They need an elevated session and the OZO 1.9.1 and OZOLogger 1.2.1 modules, and you opt in by setting `OZO_LIVE_TESTS` to `1`. They create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
 
 To run the folder tests only:
 

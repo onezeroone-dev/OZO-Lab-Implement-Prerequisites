@@ -4,7 +4,7 @@
     .DESCRIPTION
     Dot-source this script in a BeforeAll block, call New-OZOScriptUnderTest once and Add-OZOTestFailClosedMock once, then call Add-OZOTestMock in a BeforeEach block and Restore-OZOTestEnvironmentVariable in an AfterEach block.
 
-    The script declares #Requires -RunAsAdministrator and #Requires -Modules OZO 1.8.0. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. Every OZO and OZOLogger function the script calls is mocked, so the tests run with OZO 1.7.0 or with no OZO module at all.
+    The script declares #Requires -RunAsAdministrator and #Requires -Modules for OZO 1.9.1 and OZOLogger 1.2.1. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. Every OZO and OZOLogger function the script calls is mocked, so the tests run with OZO 1.7.0 or with no OZO module at all.
 
     Safeguards: this script throws in an elevated session; Add-OZOTestFailClosedMock makes every command that changes the host or reaches the network throw unless a test mocks it; Add-OZOTestMock points $Env:TEMP at the TestDrive; and New-OZOTestEnvironment puts every path under the TestDrive.
 

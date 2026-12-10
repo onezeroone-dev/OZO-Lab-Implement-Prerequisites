@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-10 (missing ISOs only warn; pins)
+
+- Agents: the consultant, Pshelly (two copies).
+- D24 (no lab switches: built, then removed when the human decided against them), D25 (warn only), the closing message, and both pins. 424/424 on 7 and 5.1.
+
 ## 2026-12-10 (Linux ISOs)
 
 - Agents: the consultant, Pshelly.
