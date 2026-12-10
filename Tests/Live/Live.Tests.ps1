@@ -84,7 +84,7 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         Function New-LiveLabTree {
             [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes only under the folder in $Env:TEMP that these tests create.')]
             Param ([String]$Path)
-            ForEach ($Item in @("Builds\Client", "Builds\Server", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount")) {
+            ForEach ($Item in @("Builds\Windows Client", "Builds\Windows Server", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount")) {
                 $null = New-Item -ItemType Directory -Path (Join-Path -Path $Path -ChildPath $Item) -Force
             }
             Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "README.md") -Value "OZO Lab"
@@ -141,14 +141,14 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         (Get-LiveLastResult).Message | Should -Match "it inherits permissions from the folder above it"
         (Get-Acl -LiteralPath $Path).Sddl | Should -Be $Before
     }
-    It "gives the operator its access on a real tree: read and list in ISO, Modify inside Builds, no DELETE on Builds\Client itself, nothing in Mount (D20)" {
+    It "gives the operator its access on a real tree: read and list in ISO, Modify inside Builds, no DELETE on Builds\Windows Client itself, nothing in Mount (D20)" {
         # Use a made-up user SID as a stand-in operator; it isn't an administrator, and nothing resolves it
         $Operator = "S-1-5-21-1111111111-2222222222-3333333333-1001"
         $Path = Join-Path -Path $script:AclRoot -ChildPath "layout"
         $script:Runner.NewSecureDirectory($Path)
         New-LiveLabTree -Path $Path
         Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "ISO\a.iso") -Value "iso"
-        Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "Builds\Client\Autounattend.xml") -Value "xml"
+        Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "Builds\Windows Client\Autounattend.xml") -Value "xml"
         $script:Runner.SetAdministratorsOwner($Path)
         $null = $script:Runner.SetLabLayout($Path, $Operator, $true)
         # Get-OperatorRight function; adds up the operator's Allow rights that apply to one item, inherited entries included
@@ -164,10 +164,10 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         $Modify = [Int64][System.Security.AccessControl.FileSystemRights]::Modify
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "ISO\a.iso")) -band $Read) | Should -Be $Read
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "ISO\a.iso")) -band [Int64][System.Security.AccessControl.FileSystemRights]::WriteData) | Should -Be 0
-        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client\Autounattend.xml")) -band $Modify) | Should -Be $Modify
-        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Client")) -band [Int64][System.Security.AccessControl.FileSystemRights]::Delete) | Should -Be 0
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Windows Client\Autounattend.xml")) -band $Modify) | Should -Be $Modify
+        ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Windows Client")) -band [Int64][System.Security.AccessControl.FileSystemRights]::Delete) | Should -Be 0
         # On each Builds folder itself: the inherited read and list, plus exactly create files and folders and write attributes and extended attributes (0x116); Synchronize grants no write
-        ForEach ($Build in @("Builds\Client", "Builds\Server")) {
+        ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server")) {
             ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band $Read) | Should -Be $Read -Because "$Build itself"
             ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band (-bnot ($Read -bor [Int64]0x100000))) | Should -Be ([Int64]0x116) -Because "$Build itself"
         }

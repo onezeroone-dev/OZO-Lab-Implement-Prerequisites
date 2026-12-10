@@ -1,6 +1,12 @@
 # Status
 
-Last handoff: 2026-12-08
+Last handoff: 2026-12-09
+
+**2026-12-09:** the Builds folders are `Builds\Windows Client` and
+`Builds\Windows Server` (372/372 on 7 and 5.1), so this host's `C:\ozo-lab`,
+with the old names, is refused until the human makes a fresh one at the next
+rebuild. **Coming:** the Linux ISOs, downloaded to `<lab>\ISO\almalinux.iso`
+and `debian.iso` (OZO-Lab-Customize-ISOs' linux-isos plan, step 4).
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
@@ -11,7 +17,7 @@ next steps: that folder's `STATUS.md`). This repo holds
 **Since the 2026-12-07 handoff** (details in [DECISIONS.md](DECISIONS.md)):
 - **D20 built** (Pshelly, PaulBlart's design, the human's choices): the
   operator (the account `-Member` resolves) can read the lab folder and edit
-  inside `Builds\Client` and `Builds\Server`; `Mount` is admin-only;
+  inside `Builds\Windows Client` and `Builds\Windows Server`; `Mount` is admin-only;
   existing folders are migrated; operator mismatch refused; extra ACEs:
   local admin warned, others refused with an `icacls` command. Download
   progress bar; EvaluationISOs wording for a refused folder. The Builds
@@ -27,7 +33,7 @@ copy on ownership; created Mount; downloaded both evaluation ISOs with
 matching hashes; migrated an existing admin-only folder ("Changed … created
 Mount and let ZA-XPS-8940\aliev …"); unelevated Explorer then browsed
 `C:\ozo-lab` and Notepad could edit, create and delete files in
-`Builds\Client`. The corrected hand-fill commands are in
+`Builds\Windows Client`. The corrected hand-fill commands are in
 [KNOWLEDGE.md](KNOWLEDGE.md).
 
 **Tests:** 372/372 on pwsh 7, 5.1 and both with `-NonInteractive`, PSSA 0.
@@ -43,7 +49,7 @@ None.
 ## Next steps
 
 1. **Done (the human, 2026-12-08):** the `-Customization` rerun added the
-   0x116 rights, and File Explorer's New menu in `Builds\Client` offers
+   0x116 rights, and File Explorer's New menu in `Builds\Windows Client` offers
    file types.
 2. **Done 2026-12-08:** Contesta's audit (F1-F7); the human chose refuse
    for F3 and accepted PaulBlart's junction residual as Low (D22); Pshelly

@@ -63,7 +63,7 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Client and Builds\Server, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, Builds\Client and Builds\Server included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Windows Client and Builds\Windows Server, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, Builds\Windows Client and Builds\Windows Server included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabReleaseUri
@@ -107,7 +107,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Client and Builds\Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client and Builds\Windows Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -1165,7 +1165,7 @@ Class OZOLabPrerequisites {
             # Folder passed; set the full paths and the operator's name; .NET resolves a relative path against the process's folder, not PowerShell's
             [String] $LabFullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath)
             [String] $MountPath = Join-Path -Path $LabFullPath -ChildPath "Mount"
-            [String] $Access = "Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Client and Builds\Server."
+            [String] $Access = "Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Windows Client and Builds\Windows Server."
             # Try to find, and then make, the changes the operator layout still needs (D20); a folder from an earlier version is strictly admin-only and is migrated here
             Try {
                 # Find the changes without making them
@@ -1269,13 +1269,13 @@ Class OZOLabPrerequisites {
                 }
                 # Make Administrators the owner of everything copied, so a later run can tell this folder from one another account created
                 $this.SetAdministratorsOwner($Staging)
-                # Give the operator read access to the folder and Modify in Builds\Client and Builds\Server, while the staging folder is still out of reach (D20)
+                # Give the operator read access to the folder and Modify in Builds\Windows Client and Builds\Windows Server, while the staging folder is still out of reach (D20)
                 $null = $this.SetLabLayout($Staging,$this.TargetSid,$true)
                 # Move the staging folder into place with .NET, which fails if the lab folder appeared during the download; Move-Item would move the staging folder inside it instead
                 [System.IO.Directory]::Move($Staging,$LabFullPath)
                 # Staging folder is now the lab folder; record the change
                 $StagingCreated = $false
-                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'. Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Client and Builds\Server."))
+                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'. Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Windows Client and Builds\Windows Server."))
                 # Save a copy of the checked archive where the operator asked, if they did; the script never reads it back
                 $this.SaveOperatorCopy($ZipPath,[String]$this.Settings.LabZipPath,"OZO Lab release archive")
                 # Success
@@ -1321,7 +1321,7 @@ Class OZOLabPrerequisites {
         # Set up the list of missing folders
         [System.Collections.Generic.List[String]] $Missing = @()
         # Iterate over the folders that the ISO customization needs
-        ForEach ($Item in @("Builds\Client","Builds\Server","WIM\Windows Client","WIM\Windows Server","ISO","Mount")) {
+        ForEach ($Item in @("Builds\Windows Client","Builds\Windows Server","WIM\Windows Client","WIM\Windows Server","ISO","Mount")) {
             # Determine if the folder is missing
             If ((Test-Path -LiteralPath (Join-Path -Path $Path -ChildPath $Item) -PathType Container) -eq $false) {
                 # Folder is missing; add it
@@ -1376,7 +1376,7 @@ Class OZOLabPrerequisites {
                 # Folder inherits; return the refusal
                 return ($Refusing + "it inherits permissions from the folder above it, so accounts other than Administrators and SYSTEM may be able to change it." + $Remove)
             }
-            # Load-bearing (D22): the operator can turn Builds\Client or Builds\Server, or anything in them, into a junction, and this walk is what refuses it before any elevated write; keep it before every change to the folder
+            # Load-bearing (D22): the operator can turn Builds\Windows Client or Builds\Windows Server, or anything in them, into a junction, and this walk is what refuses it before any elevated write; keep it before every change to the folder
             # Find the first junction or symbolic link in the folder from the listing's attributes, and keep every other item to check its permissions; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
             [System.Collections.Generic.List[String]] $Items = @()
             $Link = Get-ChildItem -LiteralPath $LabPath -Force -ErrorAction Stop | ForEach-Object {
@@ -1403,7 +1403,7 @@ Class OZOLabPrerequisites {
                 return ($Refusing + "'" + $Link.FullName + "' is a junction or symbolic link (a reparse point), which the OZO Lab release never contains." + $Remove)
             }
             # Set the two folders where the operator may have Modify
-            [String[]] $Builds = @((Join-Path -Path $FullPath -ChildPath "Builds\Client"),(Join-Path -Path $FullPath -ChildPath "Builds\Server"))
+            [String[]] $Builds = @((Join-Path -Path $FullPath -ChildPath "Builds\Windows Client"),(Join-Path -Path $FullPath -ChildPath "Builds\Windows Server"))
             # Set up the operators found and the other accounts with permissions, by SID, with the first item each was found on
             [System.Collections.Generic.List[String]] $Operators = @()
             $Extra = [Ordered]@{}
@@ -1572,7 +1572,7 @@ Class OZOLabPrerequisites {
     }
     # METHODS: SetLabLayout method
     Hidden [String[]] SetLabLayout([String]$Path,[String]$Sid,[Boolean]$Apply) {
-        # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in Builds\Client and Builds\Server with OWNER RIGHTS limited to Modify
+        # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in Builds\Windows Client and Builds\Windows Server with OWNER RIGHTS limited to Modify
         [System.Collections.Generic.List[String]] $Changes = @()
         [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
         # Set Mount; it comes first, so the operator's read access never reaches it
@@ -1603,7 +1603,7 @@ Class OZOLabPrerequisites {
             $Changes.Add(("let " + $Name + " read the lab folder"))
         }
         # Iterate over the two Builds folders
-        ForEach ($Build in @("Builds\Client","Builds\Server")) {
+        ForEach ($Build in @("Builds\Windows Client","Builds\Windows Server")) {
             [String] $BuildPath = Join-Path -Path $Path -ChildPath $Build
             $Acl = Get-Acl -LiteralPath $BuildPath -ErrorAction Stop
             [Boolean] $Missing = $false

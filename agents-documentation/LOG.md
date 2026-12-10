@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-09 (Windows build folders renamed)
+
+- Agents: the consultant.
+- The human renamed `Builds/Client` and `Builds/Server` to `Builds/Windows Client` and `Builds/Windows Server`. A lab folder with only the old names is now refused as incomplete (unreleased, so no compatibility needed). 372/372 on 7 and 5.1 (run by the consultant).
+
 ## 2026-12-08 (D22 built; round finished: green and sound)
 
 - Agents: consultant, Pshelly, Commela, Contesta

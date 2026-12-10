@@ -415,10 +415,10 @@ Function Add-OZOTestMock {
     Mock -CommandName Expand-Archive -MockWith {
         ForEach ($Folder in $global:OZOTestState.ArchiveFolders) {
             $Top = Join-Path -Path $DestinationPath -ChildPath $Folder
-            $Items = @("Builds\Client\OZO AD Lab", "Builds\Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO")
+            $Items = @("Builds\Windows Client\OZO AD Lab", "Builds\Windows Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO")
             # Determine if the archive should be incomplete
             If ($global:OZOTestState.ArchiveIncomplete -eq $true) {
-                $Items = @("Builds\Client")
+                $Items = @("Builds\Windows Client")
             }
             ForEach ($Item in $Items) { $null = New-Item -ItemType Directory -Path (Join-Path -Path $Top -ChildPath $Item) -Force }
             Set-Content -LiteralPath (Join-Path -Path $Top -ChildPath "README.md") -Value "OZO Lab"

@@ -285,7 +285,7 @@ Describe "Parameters and help" {
     }
     It "names in the -LabPath help the operator's access, the one-operator rule, the icacls command and the local-administrator warning (D20)" {
         $LabHelp = (($script:Help.parameters.parameter | Where-Object { $_.name -eq "LabPath" }).description | Out-String) -replace '\s+', ' '
-        ForEach ($Pattern in @("\bBuilds\\Client\b[^.]*\boperator\b[^.]*\bedit\b", "\bMount\b[^.]*\badministrators only\b", "\bone operator\b", "\bicacls\b", "\blocal administrator\b[^.]*\bwarns\b")) {
+        ForEach ($Pattern in @("\bBuilds\\Windows Client\b[^.]*\boperator\b[^.]*\bedit\b", "\bMount\b[^.]*\badministrators only\b", "\bone operator\b", "\bicacls\b", "\blocal administrator\b[^.]*\bwarns\b")) {
             $LabHelp | Should -Match $Pattern -Because ("the -LabPath help must say " + $Pattern)
         }
         (($script:Help.alertSet | Out-String) -replace '\s+', ' ') | Should -Match "System Image Manager as Administrator"

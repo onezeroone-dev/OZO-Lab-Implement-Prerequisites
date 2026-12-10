@@ -138,7 +138,7 @@ to scan for control characters after a scripted edit is in the global
   `C:\ozo-lab`) exists, `-Customization` checks only that it's complete and
   admin-only, and never downloads or checks the commit pin
   (`ozo-lab-implement-prerequisites.ps1:948-958`). Complete means
-  `Builds\Client`, `Builds\Server`, `WIM\Windows Client`,
+  `Builds\Windows Client`, `Builds\Windows Server`, `WIM\Windows Client`,
   `WIM\Windows Server` and `ISO` exist (`GetMissingLabItems`). A missing
   `Mount` alone isn't a failure (D19, 2026-12-07): after the folder passes
   the admin-only checks, the script creates `Mount` with the admin-only ACL,
@@ -161,7 +161,7 @@ to scan for control characters after a scripted edit is in the global
   second `icacls` line ended in `/T`. That passed the script's check (which
   reads only the root's ACL), but Customize-ISOs' oscdimg then failed even
   elevated: `ERROR: Failure getting file information for file
-  "\\?\C:\ozo-lab\Builds\Client\Autounattend.xml"`, `Error 5: Access is
+  "\\?\C:\ozo-lab\Builds\Windows Client\Autounattend.xml"`, `Error 5: Access is
   denied`. **Verified** cause: `icacls` on that file listed no ACEs at all
   (an empty DACL), so nobody could read it. With `/T`, `/inheritance:r`
   stripped every extracted file's inherited ACEs. Files the script copied in
@@ -182,13 +182,13 @@ to scan for control characters after a scripted edit is in the global
   # No /T here: it would strip the inherited ACEs from every file (empty DACL)
   icacls "C:\ozo-lab" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
   # Check: should list BUILTIN\Administrators:(I)(F) and NT AUTHORITY\SYSTEM:(I)(F)
-  icacls "C:\ozo-lab\Builds\Client\Autounattend.xml"
+  icacls "C:\ozo-lab\Builds\Windows Client\Autounattend.xml"
   ```
 
 ## File Explorer's New menu (2026-12-07)
 
 - **Verified** (Pshelly, unelevated probe on 7 and 5.1, scratch folder with a protected ACL: own SID ReadAndExecute+Synchronize (CI,OI) plus a folder-only entry): opening the folder with `CreateFileW(FILE_GENERIC_WRITE = 0x120116, FILE_FLAG_BACKUP_SEMANTICS)` fails with error 5 when the folder-only entry is 0x6, and succeeds when it is 0x116.
-- **Inferred** that Explorer's New menu checks for that generic write access (or those four write rights) on the folder: a Super User answer says a populated New menu needs all four write permissions (create files/write data, create folders/append data, write attributes, write extended attributes); no Microsoft documentation found. **Verified in Explorer** (the human, 2026-12-08): after rerunning `-Customization` on the existing `C:\ozo-lab`, New in `Builds\Client` offers file types.
+- **Inferred** that Explorer's New menu checks for that generic write access (or those four write rights) on the folder: a Super User answer says a populated New menu needs all four write permissions (create files/write data, create folders/append data, write attributes, write extended attributes); no Microsoft documentation found. **Verified in Explorer** (the human, 2026-12-08): after rerunning `-Customization` on the existing `C:\ozo-lab`, New in `Builds\Windows Client` offers file types.
 - Tests: .NET adds Synchronize (0x100000) to every Allow entry it builds, so compare a self grant with Synchronize masked off.
 
 ## Security fixes (D21, 2026-12-07)

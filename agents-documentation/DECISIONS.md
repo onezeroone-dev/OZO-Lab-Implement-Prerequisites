@@ -154,3 +154,7 @@ supersedes the old one, and note that in the old entry.
 - **Why:** F3's state only arises when an admin edits by hand (no build of this script wrote it), and DELETE on the folder adds only self-denial-of-service, but `TestLabAcl` is the check that enforces the D20 layout and the help's promise should be true. Refusing matches every other extra ACE; migrating silently would rewrite a deliberate admin grant. Dropping WriteAttributes wouldn't stop the junction (WriteData alone was enough) and the New menu needs it.
 - **Consequences:** the "no DELETE, so the folder can't be swapped for a junction" rationale was wrong: correct it in the script comments (`:1486`, `:1587`), the `-LabPath` help, D20 here and the global OVERVIEW.md. The true guarantee is "can't delete or replace the two folders"; the junction case rests on the reparse-point checks in both scripts, which are load-bearing and must be commented as such. Backwards compatibility: none affected (1.0.0 unreleased).
 - **Revisit if:** either script's reparse-point checks are removed or moved after an elevated write.
+
+## D23: Windows build folders renamed (2026-12-09)
+
+- **Decision (the human):** `Builds\Windows Client` and `Builds\Windows Server` replace `Builds\Client` and `Builds\Server`. Older entries here use the old names. No fallback: nothing with the old names was released, and the lab folder is refilled at each rebuild.

@@ -797,7 +797,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
             Should -Invoke -CommandName Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq $script:Parameters.LabReleaseUri }
-            ForEach ($Item in @("Builds\Client\OZO AD Lab", "Builds\Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount", "README.md")) {
+            ForEach ($Item in @("Builds\Windows Client\OZO AD Lab", "Builds\Windows Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount", "README.md")) {
                 Test-Path -LiteralPath (Join-Path -Path $script:LabPath -ChildPath $Item) | Should -BeTrue -Because $Item
             }
             @(Get-ChildItem -LiteralPath (Get-OZOTestState).Root -Filter "*.partial").Count | Should -Be 0
@@ -814,7 +814,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "makes Administrators the owner of every item it copied, before moving the release into place (PaulBlart L2)" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\Client\OZO AD Lab") -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" } -Times 1 -Exactly
+            Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\Windows Client\OZO AD Lab") -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" } -Times 1 -Exactly
             Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\README.md") } -Times 1 -Exactly
         }
         It "regression: refuses an existing folder that isn't owned by Administrators or SYSTEM, and changes nothing (PaulBlart L2)" {
@@ -830,7 +830,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $null = Invoke-Run -Parameters $script:Parameters
             (Get-OZOTestState).Acls.Clear()
             (Get-OZOTestState).Acl = (New-OZOTestLooseAcl)
-            $Planted = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab"
+            $Planted = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client\OZO AD Lab"
             (Get-OZOTestState).Owners[$Planted] = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -927,9 +927,9 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run.ExitCode | Should -Be 1
         }
         It "fails without downloading when the folder exists but is incomplete" {
-            $null = New-Item -ItemType Directory -Path (Join-Path -Path $script:LabPath -ChildPath "Builds\Client") -Force
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client") -Force
             $Run = Invoke-Run -Parameters $script:Parameters
-            (Get-Step $Run "LabResources").Message | Should -Match "is incomplete \(missing Builds\\Server"
+            (Get-Step $Run "LabResources").Message | Should -Match "is incomplete \(missing Builds\\Windows Server"
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
         }
@@ -1117,7 +1117,7 @@ Describe "ozo-lab-implement-prerequisites" {
         It "regression: gives the operator, on each Builds folder itself, exactly create files and folders and write attributes and extended attributes, as File Explorer's New menu needs" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Expected = [Int64]([System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes)
-            ForEach ($Build in @("Builds\Client", "Builds\Server")) {
+            ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server")) {
                 $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath $Build)) -Sid $script:CurrentSid
                 # .NET adds Synchronize to every Allow entry; it grants no write
                 ($Grant.Self -band (-bnot [Int64]0x100000)) | Should -Be $Expected -Because "$Build itself"
@@ -1125,8 +1125,8 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: adds the New menu rights to a folder with the earlier D20 layout, reports Changed, and a rerun is Satisfied" {
             $null = Invoke-Run -Parameters $script:Parameters
-            # Turn Builds\Client back into the earlier layout: create files and folders only on the folder itself
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            # Turn Builds\Windows Client back into the earlier layout: create files and folders only on the folder itself
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
             $Acl = Get-AclFor $Build
             ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
                 If ($Rule.IdentityReference.Value -eq $script:CurrentSid -and [Int32]$Rule.InheritanceFlags -eq 0) { $null = $Acl.RemoveAccessRuleSpecific($Rule) }
@@ -1135,8 +1135,8 @@ Describe "ozo-lab-implement-prerequisites" {
             ((Get-Grant -Acl (Get-AclFor $Build) -Sid $script:CurrentSid).Self -band (-bnot [Int64]0x100000)) | Should -Be 6
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("edit Builds\Client"))
-            (Get-Step $Run "LabResources").Message | Should -Not -Match ([Regex]::Escape("edit Builds\Server"))
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("edit Builds\Windows Client"))
+            (Get-Step $Run "LabResources").Message | Should -Not -Match ([Regex]::Escape("edit Builds\Windows Server"))
             ((Get-Grant -Acl (Get-AclFor $Build) -Sid $script:CurrentSid).Self -band (-bnot [Int64]0x100000)) | Should -Be 278
             $Rerun = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Rerun "LabResources").Status | Should -Be "Satisfied"
@@ -1154,7 +1154,7 @@ Describe "ozo-lab-implement-prerequisites" {
             ($Grant.Self -bor $Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Read -bor 1048576)) | Should -Be 0
             (Get-AclFor $script:LabPath).AreAccessRulesProtected | Should -BeTrue
         }
-        It "regression: lets the operator create in Builds\<_> and modify what's inside, without DELETE on the folder itself, and limits OWNER RIGHTS to Modify" -ForEach @("Client", "Server") {
+        It "regression: lets the operator create in Builds\<_> and modify what's inside, without DELETE on the folder itself, and limits OWNER RIGHTS to Modify" -ForEach @("Windows Client", "Windows Server") {
             $null = Invoke-Run -Parameters $script:Parameters
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\" + $_) -and $null -eq $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
             $Acl = Get-AclFor (Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_))
@@ -1187,7 +1187,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:OtherSid).Self | Should -Not -Be 0
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Be 0
-            $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Client")) -Sid $script:OtherSid
+            $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client")) -Sid $script:OtherSid
             ($Grant.Files -band $script:Modify) | Should -Be $script:Modify
             ($Grant.Folders -band $script:Modify) | Should -Be $script:Modify
             (($Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Modify -bor 0x100000))) | Should -Be 0
@@ -1198,11 +1198,11 @@ Describe "ozo-lab-implement-prerequisites" {
         It "regression: migrates an existing strictly admin-only folder after checking it, and keeps its files" {
             $null = Invoke-Run -Parameters $script:Parameters
             (Get-OZOTestState).Acls.Clear()
-            $Kept = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab\edited.xml"
+            $Kept = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client\OZO AD Lab\edited.xml"
             Set-Content -LiteralPath $Kept -Value "operator's edit"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(let .+ read the lab folder; let .+ edit Builds\\Client; let .+ edit Builds\\Server\)"
+            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(let .+ read the lab folder; let .+ edit Builds\\Windows Client; let .+ edit Builds\\Windows Server\)"
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Not -Be 0
             Get-Content -LiteralPath $Kept -Raw | Should -Match "operator's edit"
@@ -1273,7 +1273,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: refuses an extra permission for an account that isn't a local administrator, with the icacls command, and changes nothing" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Item = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab"
+            $Item = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client\OZO AD Lab"
             (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid "S-1-5-32-545"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -1305,7 +1305,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: refuses OWNER RIGHTS with more than Modify in a Builds folder" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Server"
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights FullControl
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -1316,7 +1316,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights FullControl
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -1327,7 +1327,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
             Edit-SelfRule -Path $Build -Sid $script:OtherSid -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -1338,7 +1338,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: warns, and still uses the folder, when the default operator (a local administrator) has Modify on a Builds folder itself (D22)" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Server"
             Edit-SelfRule -Path $Build -Sid $script:CurrentSid -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Satisfied"
@@ -1351,7 +1351,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
             # Replace all of the operator's entries on the folder with one Modify entry for the folder and everything in it
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
@@ -1365,7 +1365,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Sid = $script:OtherSid
             If ($Key -eq "OwnerRights") { $Sid = "S-1-3-4" }
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
             # Replace the account's inherit-only entries with one that gives FullControl to everything inside, and nothing on the folder itself
             $Acl = Get-AclFor $Build
             ForEach ($Rule in @($Acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
@@ -1378,13 +1378,13 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: refuses an OWNER RIGHTS Modify entry in a Builds folder that also applies to the folder itself (D22)" {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Server"
+            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Server"
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))
         }
-        It "regression: refuses the operator's Modify anywhere but Builds\Client and Builds\Server" {
+        It "regression: refuses the operator's Modify anywhere but Builds\Windows Client and Builds\Windows Server" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Item = Join-Path -Path $script:LabPath -ChildPath "WIM\Windows Client"
             (Get-OZOTestState).DesktopSid = $script:OtherSid
@@ -1403,11 +1403,11 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match "it inherits permissions from the folder above it"
         }
-        It "regression: refuses a junction in Builds\Client that the operator could have made" {
+        It "regression: refuses a junction in Builds\Windows Client that the operator could have made" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
             $null = New-Item -ItemType Directory -Path $Target
-            $Link = Join-Path -Path $script:LabPath -ChildPath "Builds\Client\OZO AD Lab\link"
+            $Link = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client\OZO AD Lab\link"
             $null = New-Item -ItemType Junction -Path $Link -Target $Target
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
