@@ -102,6 +102,16 @@ They're in git history if needed.
   `C:\ozo-ad-lab\ISO` on `ZA-XPS-8940`, not from a Microsoft-published hash.
   Existing ISOs are hashed on every run (about a minute each). Check them
   against fresh downloads on rebuild day. **Inferred**.
+- **Linux ISO pins (2026-12-09):** `-LinuxISOs`' hashes must equal the ones
+  `ozo-lab-customize-isos.ps1` (OZO-Lab-Customize-ISOs) pins; change both
+  together. Both first URIs answer (HEAD, **Verified** 2026-12-09); the archive
+  URIs are 404 until the distributions archive these versions, but the same
+  patterns work for AlmaLinux 10.0 to 10.2 and Debian 13.7.0 (**Verified**).
+- **One list of Builds folders:** `[OZOLabPrerequisites]::BuildFolders` feeds
+  both `TestLabAcl` and `SetLabLayout`. `GetMissingLabItems` keeps its own
+  list on purpose: older lab folders lack the Linux ones.
+- **Tests with the default `-CustomISOPaths`** must point `$Env:UserProfile`
+  at the TestDrive, or they read the real Downloads folder.
 - **Write-up links:** the help and the printed next steps point to
   `https://onezeroone.dev/ozo-lab-part-*`. The human renamed every post on
   2026-12-05, and the old URLs give 301. **Verified** 2026-12-05 (the

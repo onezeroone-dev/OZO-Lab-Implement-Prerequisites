@@ -1,12 +1,18 @@
 # Status
 
-Last handoff: 2026-12-09
+Last handoff: 2026-12-10
 
 **2026-12-09:** the Builds folders are `Builds\Windows Client` and
 `Builds\Windows Server` (372/372 on 7 and 5.1), so this host's `C:\ozo-lab`,
 with the old names, is refused until the human makes a fresh one at the next
-rebuild. **Coming:** the Linux ISOs, downloaded to `<lab>\ISO\almalinux.iso`
-and `debian.iso` (OZO-Lab-Customize-ISOs' linux-isos plan, step 4).
+rebuild. 
+
+**2026-12-10 (Pshelly):** `-LinuxISOs` downloads the Linux ISOs to
+`<lab>\ISO\almalinux.iso` and `debian.iso`; the operator may edit all four
+Builds folders; `-Installation` warns about missing customized Linux ISOs.
+**419/419 on 7 and 5.1, PSSA 0; Contesta hasn't audited it.** The Live tests
+were edited, not run. Two questions for the human are in the global project's
+STATUS. Then the pins in the global `PINS.md`, if the human confirms.
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo

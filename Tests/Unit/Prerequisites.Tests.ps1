@@ -35,7 +35,7 @@ Describe "ozo-lab-implement-prerequisites" {
     Describe "Results and step order" {
         It "runs the customization steps in order on a fresh host and exits with 0" {
             $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Customization)
-            $Run.Steps | Should -Be @("Environment", "Feature", "LocalGroup", "ADK", "LabResources", "EvaluationISOs", "Network", "Summary")
+            $Run.Steps | Should -Be @("Environment", "Feature", "LocalGroup", "ADK", "LabResources", "EvaluationISOs", "LinuxISOs", "Network", "Summary")
             (Get-Step $Run "Summary").Status | Should -Be "Satisfied"
             $Run.ExitCode | Should -Be 0
             Get-OZOTestLogMessage -Level Error | Should -BeNullOrEmpty
@@ -57,7 +57,7 @@ Describe "ozo-lab-implement-prerequisites" {
             }
         }
         It "points each mode to its own next step" -ForEach @(
-            @{ Mode = "Customization"; Pattern = "ozo-ad-lab-customize-isos" }
+            @{ Mode = "Customization"; Pattern = "ozo-lab-customize-isos" }
             @{ Mode = "Installation"; Pattern = "ozo-lab-create-vms -AD" }
         ) {
             $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode $Mode)
@@ -78,8 +78,8 @@ Describe "ozo-lab-implement-prerequisites" {
             $Second = Invoke-Run -Parameters $Parameters
             $Second.ExitCode | Should -Be 0
             @($Second.Results | Where-Object { $_.Status -ne "Satisfied" }).Count | Should -Be 0
-            # One ADK installer, one release archive and two ISOs
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly
+            # One ADK installer, one release archive and four ISOs
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
         }
     }
@@ -324,8 +324,8 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).Switches.Clear()
             (Get-OZOTestState).Nats.Clear()
             $Run = Invoke-Run -Parameters $script:Parameters
-            # One ADK installer, one release archive and two ISOs
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly
+            # One ADK installer, one release archive and four ISOs
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
             ForEach ($Command in @("New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Get-VMSwitch")) {
                 Should -Invoke -CommandName $Command -Times 0 -Exactly
@@ -337,7 +337,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Summary = (Get-Step $Run "Summary").Message
             $Summary | Should -Match ([Regex]::Escape("ozo-lab-implement-prerequisites.ps1' -Customization"))
             $Summary | Should -Match ([Regex]::Escape("-LabPath '" + $script:Parameters.LabPath + "'"))
-            $Summary | Should -Match ([Regex]::Escape("-EvaluationISOs <the same hashtable as before>"))
+            $Summary | Should -Match ([Regex]::Escape("-EvaluationISOs <the same hashtable as before> -LinuxISOs <the same hashtable as before>"))
             ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "run this command again to finish"
         }
         It "exits with 1, not 3010, when a step also failed" {
@@ -1117,7 +1117,7 @@ Describe "ozo-lab-implement-prerequisites" {
         It "regression: gives the operator, on each Builds folder itself, exactly create files and folders and write attributes and extended attributes, as File Explorer's New menu needs" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Expected = [Int64]([System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes)
-            ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server")) {
+            ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server", "Builds\AlmaLinux", "Builds\Debian")) {
                 $Grant = Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath $Build)) -Sid $script:CurrentSid
                 # .NET adds Synchronize to every Allow entry; it grants no write
                 ($Grant.Self -band (-bnot [Int64]0x100000)) | Should -Be $Expected -Because "$Build itself"
@@ -1154,7 +1154,7 @@ Describe "ozo-lab-implement-prerequisites" {
             ($Grant.Self -bor $Grant.Files -bor $Grant.Folders) -band (-bnot ($script:Read -bor 1048576)) | Should -Be 0
             (Get-AclFor $script:LabPath).AreAccessRulesProtected | Should -BeTrue
         }
-        It "regression: lets the operator create in Builds\<_> and modify what's inside, without DELETE on the folder itself, and limits OWNER RIGHTS to Modify" -ForEach @("Windows Client", "Windows Server") {
+        It "regression: lets the operator create in Builds\<_> and modify what's inside, without DELETE on the folder itself, and limits OWNER RIGHTS to Modify" -ForEach @("Windows Client", "Windows Server", "AlmaLinux", "Debian") {
             $null = Invoke-Run -Parameters $script:Parameters
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\" + $_) -and $null -eq $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) }
             $Acl = Get-AclFor (Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_))
@@ -1202,7 +1202,7 @@ Describe "ozo-lab-implement-prerequisites" {
             Set-Content -LiteralPath $Kept -Value "operator's edit"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(let .+ read the lab folder; let .+ edit Builds\\Windows Client; let .+ edit Builds\\Windows Server\)"
+            (Get-Step $Run "LabResources").Message | Should -Match "updated it \(let .+ read the lab folder; let .+ edit Builds\\Windows Client; let .+ edit Builds\\Windows Server; let .+ edit Builds\\AlmaLinux; let .+ edit Builds\\Debian\)"
             Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:LabPath }
             (Get-Grant -Acl (Get-AclFor $script:LabPath) -Sid $script:CurrentSid).Self | Should -Not -Be 0
             Get-Content -LiteralPath $Kept -Raw | Should -Match "operator's edit"
@@ -1303,31 +1303,31 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $script:LabPath + "'"))
         }
-        It "regression: refuses OWNER RIGHTS with more than Modify in a Builds folder" {
+        It "regression: refuses OWNER RIGHTS with more than Modify in Builds\<_>" -ForEach @("Windows Client", "Windows Server", "AlmaLinux", "Debian") {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Server"
+            $Build = Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_)
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid "S-1-3-4" -Rights FullControl
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))
         }
-        It "regression: refuses when the operator has more than Modify in a Builds folder" {
+        It "regression: refuses when the operator has more than Modify in Builds\<_>" -ForEach @("Windows Client", "Windows Server", "AlmaLinux", "Debian") {
             (Get-OZOTestState).DesktopSid = $script:OtherSid
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_)
             (Get-OZOTestState).Acls[$Build] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights FullControl
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Build + "'"))
         }
-        It "regression: refuses an operator who isn't a local administrator and has Modify on a Builds folder itself, with the icacls command (D22)" {
+        It "regression: refuses an operator who isn't a local administrator and has Modify on Builds\<_> itself, with the icacls command (D22)" -ForEach @("Windows Client", "Windows Server", "AlmaLinux", "Debian") {
             (Get-OZOTestState).DesktopSid = $script:OtherSid
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             $null = Invoke-Run -Parameters $script:Parameters
-            $Build = Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Client"
+            $Build = Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_)
             Edit-SelfRule -Path $Build -Sid $script:OtherSid -Rights Modify
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
@@ -1384,14 +1384,15 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(S-1-3-4) has permissions on '" + $Build + "'"))
         }
-        It "regression: refuses the operator's Modify anywhere but Builds\Windows Client and Builds\Windows Server" {
+        It "regression: refuses even the rights a Builds folder allows (0x116) on <_>, which isn't one of the four" -ForEach @("WIM\Windows Client", "Builds", "ISO", "Builds\Other") {
             $null = Invoke-Run -Parameters $script:Parameters
-            $Item = Join-Path -Path $script:LabPath -ChildPath "WIM\Windows Client"
+            $Item = Join-Path -Path $script:LabPath -ChildPath $_
+            $null = New-Item -ItemType Directory -Path $Item -Force
             (Get-OZOTestState).DesktopSid = $script:OtherSid
             (Get-OZOTestState).YesNo = "y"
             (Get-OZOTestState).GroupMembers.Clear()
             (Get-OZOTestState).Acls.Clear()
-            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid $script:OtherSid
+            (Get-OZOTestState).Acls[$Item] = New-OZOTestLooseAcl -Sid $script:OtherSid -Rights ([System.Security.AccessControl.FileSystemRights]278)
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("(" + $script:OtherSid + ") has permissions on '" + $Item + "'"))
@@ -1402,6 +1403,63 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
             (Get-Step $Run "LabResources").Message | Should -Match "it inherits permissions from the folder above it"
+        }
+        It "regression: refuses Builds\<_> turned into a junction, as the operator could (D22)" -ForEach @("Windows Client", "Windows Server", "AlmaLinux", "Debian") {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $_)
+            Remove-Item -LiteralPath $Link -Recurse -Force
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("'" + $Link + "' is a junction or symbolic link"))
+            [System.IO.Directory]::Delete($Link)
+        }
+        It "warns, with how to get them, and still uses and grants the rest when an existing lab folder lacks <Names>" -ForEach @(
+            @{ Names = "Builds\AlmaLinux and Builds\Debian"; Lacks = @("AlmaLinux", "Debian"); Has = "Builds\Windows Client and Builds\Windows Server" }
+            @{ Names = "Builds\Debian"; Lacks = @("Debian"); Has = "Builds\Windows Client, Builds\Windows Server and Builds\AlmaLinux" }
+        ) {
+            $null = Invoke-Run -Parameters $script:Parameters
+            (Get-OZOTestState).Acls.Clear()
+            (Get-OZOTestState).Logger.Messages.Clear()
+            ForEach ($Lack in $Lacks) { Remove-Item -LiteralPath (Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $Lack)) -Recurse -Force }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            (Get-Step $Run "LabResources").Message | Should -Match ([Regex]::Escape("can read it and edit " + $Has + "."))
+            $Warnings = @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*doesn't have*" })
+            $Warnings.Count | Should -Be 1
+            $Warnings[0] | Should -Match ([Regex]::Escape("'" + $script:LabPath + "' doesn't have " + $Names + ", because"))
+            $Warnings[0] | Should -Match ([Regex]::Escape("move '" + $script:LabPath + "' aside, run this script again"))
+            $Warnings[0] | Should -Match "copy any changes you made in Builds into it"
+            ((Get-Grant -Acl (Get-AclFor (Join-Path -Path $script:LabPath -ChildPath "Builds\Windows Server")) -Sid $script:CurrentSid).Files -band $script:Modify) | Should -Be $script:Modify
+            ForEach ($Lack in $Lacks) {
+                # The script neither creates the folder nor grants anything on it
+                Test-Path -LiteralPath (Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $Lack)) | Should -BeFalse
+                (Get-OZOTestState).Acls.ContainsKey((Join-Path -Path $script:LabPath -ChildPath ("Builds\" + $Lack))) | Should -BeFalse
+            }
+            $Run.ExitCode | Should -Be 0
+            # A rerun has nothing to do, and still warns
+            (Get-OZOTestState).Logger.Messages.Clear()
+            (Get-Step (Invoke-Run -Parameters $script:Parameters) "LabResources").Status | Should -Be "Satisfied"
+            @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*doesn't have*" }).Count | Should -Be 1
+        }
+        It "warns, without saying to download it again, when a new release lacks the Linux Builds folders" {
+            (Get-OZOTestState).ArchiveWithoutLinux = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            $Warnings = @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*doesn't have*" })
+            $Warnings.Count | Should -Be 1
+            $Warnings[0] | Should -Match ([Regex]::Escape("The OZO Lab release doesn't have Builds\AlmaLinux and Builds\Debian,"))
+            $Warnings[0] | Should -Not -Match "aside"
+        }
+        It "names all four Builds folders, and warns about none, when the lab folder has them" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            $Rerun = Invoke-Run -Parameters $script:Parameters
+            ForEach ($Each in @($Run, $Rerun)) {
+                (Get-Step $Each "LabResources").Message | Should -Match ([Regex]::Escape("can read it and edit Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian."))
+            }
+            @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*doesn't have*" }).Count | Should -Be 0
         }
         It "regression: refuses a junction in Builds\Windows Client that the operator could have made" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1435,12 +1493,12 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: asks for a progress bar on every download in an interactive session" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly -ParameterFilter { $ShowProgress -eq $true -and -not [String]::IsNullOrEmpty($Activity) }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $true -and -not [String]::IsNullOrEmpty($Activity) }
         }
         It "regression: never asks for a progress bar under -NonInteractive" {
             (Get-OZOTestState).CommandLineArgs = [String[]]@("pwsh.dll", "-NonInteractive", "-File", "script.ps1")
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 4 -Exactly -ParameterFilter { $ShowProgress -eq $false }
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $false }
         }
         It "doesn't log the progress" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1531,6 +1589,101 @@ Describe "ozo-lab-implement-prerequisites" {
         }
     }
 
+    Describe "Linux ISOs" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+            $script:IsoDir = Join-Path -Path $script:Parameters.LabPath -ChildPath "ISO"
+            $script:Alma = Join-Path -Path $script:IsoDir -ChildPath "almalinux.iso"
+        }
+        It "downloads both into the lab's ISO folder, in their own step, from the first address only" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Changed"
+            (Get-Step $Run "LinuxISOs").Message | Should -Be "Downloaded almalinux.iso, debian.iso."
+            (Get-Step $Run "EvaluationISOs").Message | Should -Be "Downloaded client-evaluation.iso, server-evaluation.iso."
+            Get-Content -LiteralPath $script:Alma -Raw | Should -Be "https://iso.invalid/alma"
+            Get-Content -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "debian.iso") -Raw | Should -Be "https://iso.invalid/debian"
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://archive.invalid/alma" }
+            $Again = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Again "LinuxISOs").Status | Should -Be "Satisfied"
+            (Get-Step $Again "LinuxISOs").Message | Should -Be ("The Linux ISOs are in '" + $script:IsoDir + "'.")
+        }
+        It "tries the next address, with a warning, when the first fails because of <Case>" -ForEach @(
+            @{ Case = "a failed download"; Wrong = $false }
+            @{ Case = "the wrong hash"; Wrong = $true }
+        ) {
+            # The fake download's content is its address, so pinning the archive's hash makes the first address's content wrong
+            $script:Parameters.LinuxISOs["almalinux.iso"].Sha256 = (Get-OZOTestContentHash -Content "https://archive.invalid/alma")
+            If ($Wrong -eq $false) { (Get-OZOTestState).FailDownloads.Add("https://iso.invalid/alma") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Changed"
+            Get-Content -LiteralPath $script:Alma -Raw | Should -Be "https://archive.invalid/alma"
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/alma" }
+            @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "Unable to download almalinux.iso from 'https://iso.invalid/alma' (*); trying the next address." }).Count | Should -Be 1
+            @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
+        }
+        It "fails, naming every address, when none works, and still downloads the other ISO" {
+            (Get-OZOTestState).FailDownloads.Add("https://iso.invalid/alma")
+            (Get-OZOTestState).FailDownloads.Add("https://archive.invalid/alma")
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "LinuxISOs").Message | Should -Match ([Regex]::Escape("Problems with the Linux ISOs: almalinux.iso: 'https://iso.invalid/alma' (Injected download failure); 'https://archive.invalid/alma' (Injected download failure)."))
+            @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*trying the next address*" }).Count | Should -Be 1
+            Test-Path -LiteralPath $script:Alma | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "debian.iso") | Should -BeTrue
+            (Get-Step $Run "EvaluationISOs").Status | Should -Be "Changed"
+            $Run.ExitCode | Should -Be 1
+        }
+        It "regression: refuses a source with <Case>, without downloading it" -ForEach @(
+            @{ Case = "no hash"; Source = @{ Uri = "https://iso.invalid/x" } }
+            @{ Case = "a short hash"; Source = @{ Uri = "https://iso.invalid/x"; Sha256 = "AB" } }
+            @{ Case = "a hash that is too long"; Source = @{ Uri = "https://iso.invalid/x"; Sha256 = ("A" * 65) } }
+            @{ Case = "only a URI"; Source = "https://iso.invalid/x" }
+        ) {
+            $script:Parameters.LinuxISOs["x.iso"] = $Source
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "LinuxISOs").Message | Should -Match "x\.iso: no valid SHA-256 hash"
+            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/x" }
+        }
+        It "regression: fails, without accepting it, when an ISO already there has no hash to check it with" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $script:Parameters.LinuxISOs["almalinux.iso"] = "https://iso.invalid/alma"
+            (Get-Step (Invoke-Run -Parameters $script:Parameters) "LinuxISOs").Status | Should -Be "Failed"
+        }
+        It "regression: fails, and keeps the file, when an ISO already there doesn't match its hash" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Set-Content -LiteralPath $script:Alma -Value "another version" -NoNewline
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Failed"
+            (Get-Step $Run "LinuxISOs").Message | Should -Match "almalinux\.iso: the existing file has the SHA-256 hash"
+            Get-Content -LiteralPath $script:Alma -Raw | Should -Be "another version"
+        }
+        It "fails for an empty list of addresses" {
+            $script:Parameters.LinuxISOs["almalinux.iso"].Uri = @()
+            (Get-Step (Invoke-Run -Parameters $script:Parameters) "LinuxISOs").Message | Should -Match "almalinux\.iso: no URI"
+        }
+        It "downloads nothing, and is satisfied, when -LinuxISOs is empty" {
+            $script:Parameters.LinuxISOs = @{}
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Satisfied"
+            Test-Path -LiteralPath $script:Alma | Should -BeFalse
+        }
+        It "declines with -WhatIf, naming the Linux ISOs" {
+            $script:Parameters.LinuxISOs.Remove("almalinux.iso")
+            $null = Invoke-Run -Parameters $script:Parameters
+            $script:Parameters.LinuxISOs["almalinux.iso"] = @{ Uri = "https://iso.invalid/alma"; Sha256 = ("0" * 64) }
+            $script:Parameters.WhatIf = $true
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LinuxISOs").Status | Should -Be "Declined"
+            (Get-Step $Run "LinuxISOs").Message | Should -Be ("Would download the Linux ISOs into '" + $script:IsoDir + "'.")
+            Test-Path -LiteralPath $script:Alma | Should -BeFalse
+        }
+        It "is skipped when the lab folder isn't ready" {
+            $script:Parameters.WhatIf = $true
+            (Get-Step (Invoke-Run -Parameters $script:Parameters) "LinuxISOs").Status | Should -Be "Skipped"
+        }
+    }
+
     Describe "Custom ISOs (installation hand-over)" {
         It "fails and names the missing ISO and how to get it" {
             $Parameters = New-OZOTestEnvironment -Mode Installation
@@ -1538,9 +1691,58 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $Parameters
             (Get-Step $Run "CustomISOs").Status | Should -Be "Failed"
             (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape($Parameters.CustomISOPaths[1]))
-            (Get-Step $Run "CustomISOs").Message | Should -Match "ozo-ad-lab-customize-isos"
+            (Get-Step $Run "CustomISOs").Message | Should -Match "ozo-lab-customize-isos"
             (Get-Step $Run "CustomISOs").Message | Should -Not -Match ([Regex]::Escape($Parameters.CustomISOPaths[0]))
             $Run.ExitCode | Should -Be 1
+        }
+        Context "with the default paths" {
+            BeforeEach {
+                # Point the profile at the TestDrive, so the default paths are there and not in the real Downloads folder
+                $script:RealProfile = $Env:UserProfile
+                $script:Parameters = New-OZOTestEnvironment -Mode Installation
+                $Env:UserProfile = (Get-OZOTestState).Root
+                $script:Downloads = Join-Path -Path (Get-OZOTestState).Root -ChildPath "Downloads"
+                $null = New-Item -ItemType Directory -Path $script:Downloads
+                ForEach ($Name in @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso", "OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso")) {
+                    $null = New-Item -ItemType File -Path (Join-Path -Path $script:Downloads -ChildPath $Name)
+                }
+                # Get-LinuxWarning function; returns the warnings about the Linux lab's ISOs
+                Function Get-LinuxWarning {
+                    Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "*Linux lab's custom ISOs*" }
+                }
+            }
+            AfterEach {
+                $Env:UserProfile = $script:RealProfile
+            }
+            It "is satisfied, with no warning, when all four ISOs are there" {
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                @(Get-LinuxWarning).Count | Should -Be 0
+            }
+            It "only warns when <_> is missing" -ForEach @("OZO-Linux-Lab-AlmaLinux.iso", "OZO-Linux-Lab-Debian.iso") {
+                Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath $_)
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                $Run.ExitCode | Should -Be 0
+                $Warnings = @(Get-LinuxWarning)
+                $Warnings.Count | Should -Be 1
+                $Warnings[0] | Should -Match ([Regex]::Escape("ISOs " + (Join-Path -Path $script:Downloads -ChildPath $_) + ". You need them only for the Linux lab"))
+            }
+            It "still fails when <_> is missing" -ForEach @("OZO-AD-Lab-Windows-Client.iso", "OZO-AD-Lab-Windows-Server.iso") {
+                $Path = Join-Path -Path $script:Downloads -ChildPath $_
+                Remove-Item -LiteralPath $Path
+                $Run = Invoke-Run -Parameters @{ Installation = $true }
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Failed"
+                (Get-Step $Run "CustomISOs").Message | Should -Match ([Regex]::Escape("Missing the custom ISOs " + $Path + "."))
+                @(Get-LinuxWarning).Count | Should -Be 0
+                $Run.ExitCode | Should -Be 1
+            }
+            It "doesn't look for the Linux ISOs when -CustomISOPaths is given" {
+                Remove-Item -LiteralPath (Join-Path -Path $script:Downloads -ChildPath "OZO-Linux-Lab-Debian.iso")
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
+                @(Get-LinuxWarning).Count | Should -Be 0
+            }
         }
     }
 
@@ -1682,9 +1884,9 @@ Describe "OZOLabPrerequisites static methods" {
             $script:Class::BuildRerunCommand("x", "Installation", @{ Member = "CONTOSO\alice smith" }) | Should -Be "x -Installation -Member 'CONTOSO\alice smith'"
             $script:Class::BuildRerunCommand("x", "Installation", @{ Member = "CONTOSO\o'brien" }) | Should -Be "x -Installation -Member 'CONTOSO\o''brien'"
         }
-        It "doesn't repeat -EvaluationISOs as text, but says to pass it again" {
-            $Bound = @{ Customization = [Switch]$true; EvaluationISOs = @{ "a.iso" = "https://x" } }
-            $script:Class::BuildRerunCommand("x", "Customization", $Bound) | Should -Be "x -Customization -EvaluationISOs <the same hashtable as before>"
+        It "doesn't repeat -<_> as text, but says to pass it again" -ForEach @("EvaluationISOs", "LinuxISOs") {
+            $Bound = @{ Customization = [Switch]$true; $_ = @{ "a.iso" = "https://x" } }
+            $script:Class::BuildRerunCommand("x", "Customization", $Bound) | Should -Be ("x -Customization -" + $_ + " <the same hashtable as before>")
         }
     }
     Describe "Accounts" {

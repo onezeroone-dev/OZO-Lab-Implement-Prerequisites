@@ -180,11 +180,15 @@ Function New-OZOTestEnvironment {
                 "client-evaluation.iso" = "https://iso.invalid/client"
                 "server-evaluation.iso" = @{ Uri = "https://iso.invalid/server"; Sha256 = (Get-OZOTestContentHash -Content "https://iso.invalid/server") }
             }
+            LinuxISOs      = @{
+                "almalinux.iso" = @{ Uri = @("https://iso.invalid/alma", "https://archive.invalid/alma"); Sha256 = (Get-OZOTestContentHash -Content "https://iso.invalid/alma") }
+                "debian.iso"    = @{ Uri = "https://iso.invalid/debian"; Sha256 = (Get-OZOTestContentHash -Content "https://iso.invalid/debian") }
+            }
         }
     }
     # Installation; create both custom ISOs
-    $Client = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Client.iso"
-    $Server = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Server.iso"
+    $Client = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Windows-Client.iso"
+    $Server = Join-Path -Path $Root -ChildPath "OZO-AD-Lab-Windows-Server.iso"
     $null = New-Item -ItemType File -Path $Client, $Server -Force
     return @{
         Installation   = $true
@@ -316,6 +320,7 @@ Function Add-OZOTestMock {
         Release             = [PSCustomObject]@{ zipball_url = "https://zip.invalid/zipball" }
         ArchiveFolders      = @("onezeroone-dev-OZO-Lab-0123abc")
         ArchiveIncomplete   = $false
+        ArchiveWithoutLinux = $false
         Acl                 = (New-OZOTestAdminOnlyAcl)
         Acls                = @{}
         Owners              = @{}
@@ -415,10 +420,14 @@ Function Add-OZOTestMock {
     Mock -CommandName Expand-Archive -MockWith {
         ForEach ($Folder in $global:OZOTestState.ArchiveFolders) {
             $Top = Join-Path -Path $DestinationPath -ChildPath $Folder
-            $Items = @("Builds\Windows Client\OZO AD Lab", "Builds\Windows Server\OZO AD Lab", "WIM\Windows Client", "WIM\Windows Server", "ISO")
+            $Items = @("Builds\Windows Client\OZO AD Lab", "Builds\Windows Server\OZO AD Lab", "Builds\AlmaLinux", "Builds\Debian", "WIM\Windows Client", "WIM\Windows Server", "ISO")
             # Determine if the archive should be incomplete
             If ($global:OZOTestState.ArchiveIncomplete -eq $true) {
                 $Items = @("Builds\Windows Client")
+            }
+            # Determine if the archive should be from before the Linux folders
+            If ($global:OZOTestState.ArchiveWithoutLinux -eq $true) {
+                $Items = @($Items | Where-Object { @("Builds\AlmaLinux", "Builds\Debian") -notcontains $_ })
             }
             ForEach ($Item in $Items) { $null = New-Item -ItemType Directory -Path (Join-Path -Path $Top -ChildPath $Item) -Force }
             Set-Content -LiteralPath (Join-Path -Path $Top -ChildPath "README.md") -Value "OZO Lab"

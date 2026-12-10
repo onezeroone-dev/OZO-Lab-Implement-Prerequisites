@@ -21,7 +21,7 @@ This script replaces `ozo-ad-lab-implement-customization-prerequisites` and `ozo
 - A computer that can run Hyper-V: Windows 10 or 11 Pro, Enterprise or Education, with virtualization turned on in the firmware. Windows Server is also supported, but hasn't been tested yet; see [Windows Server hosts](#windows-server-hosts).
 - Windows PowerShell 5.1 or PowerShell 7, run as Administrator, in a session that a person is signed in to (not a scheduled task or a service).
 - The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.8.0 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.1.0 or later.
-- For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools and two Windows evaluation ISOs, which together are several gigabytes.
+- For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools, two Windows evaluation ISOs and two Linux ISOs, which together are several gigabytes.
 
 ## Installing the script
 This script is published to the [PowerShell Gallery](https://learn.microsoft.com/powershell/gallery/overview). In an Administrator PowerShell session, run:
@@ -44,7 +44,8 @@ In this order, the customization mode:
 3. downloads the Windows ADK installer, checks that it's the real ADK from Microsoft, and installs the ADK Deployment Tools silently;
 4. downloads the OZO Lab release from GitHub, checks it, and extracts it to `C:\ozo-lab`;
 5. downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs into `C:\ozo-lab\ISO`, and checks their SHA-256 hashes;
-6. creates the lab network (see [The lab network](#the-lab-network)).
+6. downloads the AlmaLinux 10.3 and Debian 13.8.0 ISOs for the Linux lab into the same folder, and checks their SHA-256 hashes;
+7. creates the lab network (see [The lab network](#the-lab-network)).
 
 The downloads come before the restart, so the restart is the last thing you wait for.
 
@@ -56,14 +57,16 @@ ozo-lab-implement-prerequisites -Customization
 If the script asks you to restart, restart and run the command it shows you, until the summary says "All prerequisites are satisfied".
 
 ### Hand over the custom ISOs
-Next, run [ozo-ad-lab-customize-isos](https://github.com/onezeroone-dev/OZO-AD-Lab-Customize-ISOs) to build the two custom ISOs, as described in [OZO Lab Part II: Customize the Installer ISOs](https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/). It saves them in your *Downloads* folder:
+Next, run [ozo-lab-customize-isos](https://github.com/onezeroone-dev/OZO-Lab-Customize-ISOs) to build the custom ISOs, as described in [OZO Lab Part II: Customize the Installer ISOs](https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/). It saves them in your *Downloads* folder:
 
-- `OZO-AD-Lab-Client.iso`
-- `OZO-AD-Lab-Server.iso`
+- `OZO-AD-Lab-Windows-Client.iso`
+- `OZO-AD-Lab-Windows-Server.iso`
+- `OZO-Linux-Lab-AlmaLinux.iso`
+- `OZO-Linux-Lab-Debian.iso`
 
-These two files are the hand-over. Give them to whoever installs the lab, or keep them if you'll install it yourself. The installation operator needs nothing else from you: not the ADK, not `C:\ozo-lab`, and not the evaluation ISOs.
+These files are the hand-over. Give them to whoever installs the lab, or keep them if you'll install it yourself. The installation operator needs nothing else from you: not the ADK, not `C:\ozo-lab`, and not the evaluation ISOs.
 
-The custom ISOs contain Microsoft's evaluation software, so Microsoft's licence terms for it apply. Hand them only to people building the lab for the same organisation as you; anyone else should download the evaluation ISOs and build their own. Don't publish them.
+The Windows ISOs contain Microsoft's evaluation software, so Microsoft's licence terms for it apply. Hand them only to people building the lab for the same organisation as you; anyone else should download the evaluation ISOs and build their own. Don't publish them.
 
 ## Installation mode
 This section is for the installation operator: the person who builds the lab VMs from the two custom ISOs. You don't need to have run the customization mode.
@@ -71,10 +74,10 @@ This section is for the installation operator: the person who builds the lab VMs
 ### Before you start: the custom ISOs
 You need the two custom ISOs from whoever did the customization:
 
-- `OZO-AD-Lab-Client.iso`
-- `OZO-AD-Lab-Server.iso`
+- `OZO-AD-Lab-Windows-Client.iso`
+- `OZO-AD-Lab-Windows-Server.iso`
 
-Put them in your *Downloads* folder, or pass their paths with `-CustomISOPaths`. The script checks that both are there; if they aren't, it says which is missing.
+Put them in your *Downloads* folder, or pass their paths with `-CustomISOPaths`. The script checks that both are there; if they aren't, it says which is missing. For the Linux lab, also put `OZO-Linux-Lab-AlmaLinux.iso` and `OZO-Linux-Lab-Debian.iso` in your *Downloads* folder; unless you give `-CustomISOPaths`, the script warns if they're missing, but doesn't fail.
 
 ### What it does
 In this order, the installation mode:
@@ -112,6 +115,7 @@ ozo-lab-implement-prerequisites
     [-LabReleaseUri <String>]
     [-LabReleaseCommit <String>]
     [-EvaluationISOs <Hashtable>]
+    [-LinuxISOs <Hashtable>]
     [-WhatIf]
     [-Confirm]
     [<CommonParameters>]
@@ -157,7 +161,8 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 |`LabReleaseUri`|Customization|Specifies the GitHub API URI of the OZO Lab release to download. The alias is `OZOADLabZipUri`.|The release this version of the script was tested with (`v2.0.0`)|
 |`LabReleaseCommit`|Customization|Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. If you change `-LabReleaseUri`, give the matching commit too.|The commit of the tested release|
 |`EvaluationISOs`|Customization|Specifies the evaluation ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a URI, or a hashtable with the keys `Uri` and `Sha256`.|Windows 11 Enterprise and Windows Server 2025 evaluation, build 26100.1742, with their SHA-256 hashes|
-|`CustomISOPaths`|Installation|Specifies the custom ISOs that the installation needs.|`OZO-AD-Lab-Client.iso` and `OZO-AD-Lab-Server.iso` in your *Downloads* folder|
+|`LinuxISOs`|Customization|Specifies the Linux ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a hashtable with the keys `Uri` (a URI, or a list of URIs to try in order) and `Sha256` (required).|AlmaLinux 10.3 as `almalinux.iso` and Debian 13.8.0 as `debian.iso`, with their SHA-256 hashes|
+|`CustomISOPaths`|Installation|Specifies the custom ISOs that the installation needs.|`OZO-AD-Lab-Windows-Client.iso` and `OZO-AD-Lab-Windows-Server.iso` in your *Downloads* folder|
 |`WhatIf`|Both|Shows what the script would change without changing anything. The checks still run, and the script doesn't offer to restart.|Off|
 |`Confirm`|Both|Prompts you for confirmation before each change.|Off|
 
@@ -178,7 +183,7 @@ This command prepares the host for the installation operator, with the two custo
 
 ### Example 3: Use custom ISOs from another folder
 ```powershell
-ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Client.iso","D:\ISO\OZO-AD-Lab-Server.iso"
+ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Windows-Client.iso","D:\ISO\OZO-AD-Lab-Windows-Server.iso"
 ```
 
 This command prepares the host with the custom ISOs in `D:\ISO`.
@@ -212,7 +217,7 @@ Enabling Hyper-V needs a restart; so, now and then, does installing the ADK. Whe
 3. shows the exact command to run after the restart, with the same parameters you gave;
 4. asks whether to restart now. Answer Y to restart, or N to restart later yourself.
 
-The script never restarts without asking. With `-WhatIf`, it doesn't ask. After the restart, run the command it showed you; the steps that are already done report `Satisfied`, and the lab network is created. If you passed `-EvaluationISOs`, the command shows `<the same hashtable as before>` in its place, because a hashtable can't be shown as text; put your hashtable back in before you run it.
+The script never restarts without asking. With `-WhatIf`, it doesn't ask. After the restart, run the command it showed you; the steps that are already done report `Satisfied`, and the lab network is created. If you passed `-EvaluationISOs` or `-LinuxISOs`, the command shows `<the same hashtable as before>` in its place, because a hashtable can't be shown as text; put your hashtable back in before you run it.
 
 The script ends with one of these exit codes, which you can read from `$LASTEXITCODE`:
 
@@ -261,13 +266,13 @@ The customization mode extracts the OZO Lab release to `C:\ozo-lab` (or `-LabPat
 |Folder|Operator|
 |------|--------|
 |`C:\ozo-lab` and everything in it, unless listed below|Read and list|
-|`Builds\Windows Client`, `Builds\Windows Server`|Edit, create and delete the files and folders inside; can't delete or replace the two folders themselves|
+|`Builds\Windows Client`, `Builds\Windows Server`, `Builds\AlmaLinux`, `Builds\Debian`|Edit, create and delete the files and folders inside; can't delete or replace the four folders themselves|
 |`ISO`, `WIM`|Read and list. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM.|
 |`Mount`|No access (administrators only)|
 
-Files the operator creates in `Builds` can't have their permissions changed, even by the operator (an OWNER RIGHTS entry limits the owner to Modify). `ozo-ad-lab-customize-isos` never writes into `Builds`: it builds from an administrators-only copy.
+Files the operator creates in `Builds` can't have their permissions changed, even by the operator (an OWNER RIGHTS entry limits the owner to Modify). `ozo-lab-customize-isos` never writes into `Builds`: it builds from an administrators-only copy.
 
-If the folder already exists, the script keeps it only if it's complete, owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond those in the table. A folder that only administrators can read, as earlier versions of this script created it, gets the operator's access added. The folder has one operator: if it was set up for another account, the script stops and names both accounts, so you can run it again with `-Member` set to the first account, or remove that account's permissions. If any account, the operator included, has permissions the script doesn't give (for example, permission to delete `Builds\Windows Client` itself), the script stops and shows the command that removes them, for example `icacls "C:\ozo-lab" /remove:g *S-1-5-21-...-1001 /T /C`; if that account is a local administrator, who could change the folder anyway, the script only warns. The command removes all of that account's permissions, so if it's the operator's, run the script again afterwards to give back the access in the table. If only the empty `Mount` folder is missing (Git doesn't keep empty folders, so a copy made from the OZO Lab repository lacks it), the script creates it inside the folder, for administrators only, once these checks pass; any other missing item still stops the script. It also refuses a folder that is a junction or symbolic link, or holds one anywhere inside it (`Builds\Windows Client` and `Builds\Windows Server` included), because such a link could lead anywhere on the computer and the OZO Lab release never contains one. The `Mount` folder is checked but not searched inside, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own. If the folder appears while the release is downloading, the script stops rather than move the release inside it. An older `C:\ozo-ad-lab` folder from an earlier version of the lab isn't used or changed; the script reminds you to remove it when you no longer need it.
+If the folder already exists, the script keeps it only if it's complete, owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond those in the table. A folder that only administrators can read, as earlier versions of this script created it, gets the operator's access added. The folder has one operator: if it was set up for another account, the script stops and names both accounts, so you can run it again with `-Member` set to the first account, or remove that account's permissions. If any account, the operator included, has permissions the script doesn't give (for example, permission to delete `Builds\Windows Client` itself), the script stops and shows the command that removes them, for example `icacls "C:\ozo-lab" /remove:g *S-1-5-21-...-1001 /T /C`; if that account is a local administrator, who could change the folder anyway, the script only warns. The command removes all of that account's permissions, so if it's the operator's, run the script again afterwards to give back the access in the table. If only the empty `Mount` folder is missing (Git doesn't keep empty folders, so a copy made from the OZO Lab repository lacks it), the script creates it inside the folder, for administrators only, once these checks pass; `Builds\AlmaLinux` and `Builds\Debian`, which a lab folder from an earlier version lacks, only get a warning; any other missing item still stops the script. It also refuses a folder that is a junction or symbolic link, or holds one anywhere inside it (the folders in `Builds` included), because such a link could lead anywhere on the computer and the OZO Lab release never contains one. The `Mount` folder is checked but not searched inside, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own. If the folder appears while the release is downloading, the script stops rather than move the release inside it. An older `C:\ozo-ad-lab` folder from an earlier version of the lab isn't used or changed; the script reminds you to remove it when you no longer need it.
 
 The script checks what it downloads before using it:
 
@@ -298,7 +303,7 @@ The script writes one `OZOLabPrerequisiteResult` object (a `PSCustomObject`) to 
 
 |Property|Description|
 |--------|-----------|
-|`Step`|The step: `Environment`, `Feature`, `LocalGroup`, `ADK`, `LabResources`, `EvaluationISOs`, `CustomISOs`, `Network`, `Unexpected` or `Summary`. `Unexpected` appears only if an unexpected error stopped the run; it's always `Failed`, and its message asks you to run the script again and report the error if it repeats.|
+|`Step`|The step: `Environment`, `Feature`, `LocalGroup`, `ADK`, `LabResources`, `EvaluationISOs`, `LinuxISOs`, `CustomISOs`, `Network`, `Unexpected` or `Summary`. `Unexpected` appears only if an unexpected error stopped the run; it's always `Failed`, and its message asks you to run the script again and report the error if it repeats.|
 |`Status`|The outcome; see the next table.|
 |`Message`|What happened, and what to do if anything is left.|
 

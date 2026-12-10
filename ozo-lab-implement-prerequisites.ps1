@@ -25,9 +25,9 @@
     .DESCRIPTION
     The ozo-lab-implement-prerequisites script prepares a Windows host for the One Zero One (OZO) Lab. It replaces ozo-ad-lab-implement-customization-prerequisites and ozo-ad-lab-implement-installation-prerequisites. Choose one mode:
 
-    -Customization prepares a host to build the two custom Windows ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, where that account can edit the answer files and build scripts in Builds, downloads the evaluation ISOs, and creates the lab network. Then ozo-ad-lab-customize-isos builds the two custom ISOs, OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso, which you hand to whoever installs the lab; they contain Microsoft's evaluation software, so hand them only to people building the lab for the same organisation as you, and don't publish them. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+    -Customization prepares a host to build the custom ISOs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, installs the Windows ADK Deployment Tools, downloads and extracts the OZO Lab release to C:\ozo-lab, where that account can edit the answer files and build scripts in Builds, downloads the Windows evaluation ISOs and the Linux ISOs, and creates the lab network. Then ozo-lab-customize-isos builds the custom ISOs, which you hand to whoever installs the lab: OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso for the Active Directory lab, and OZO-Linux-Lab-AlmaLinux.iso and OZO-Linux-Lab-Debian.iso for the Linux lab. The Windows ISOs contain Microsoft's evaluation software, so hand them only to people building the lab for the same organisation as you, and don't publish them. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
-    -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks that the two custom ISOs from the customization step are present, and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
+    -Installation prepares a host to run the lab VMs: it enables Hyper-V, adds an account to the Hyper-V Administrators group, checks that the two custom Windows ISOs from the customization step are present (and warns if the two Linux ones are not), and creates the lab network. The account added to the Hyper-V Administrators group is the one running the script. If your desktop is signed in as a different account (for example, a standard user who elevated with separate admin credentials), the script asks which account to add; -Member chooses it in advance.
 
     Every step checks first and changes only what is missing, so you can run the script again at any time. The lab network is the internal switch "OZO Lab NAT" with the host address 172.16.1.1/24 and a NAT for 172.16.1.0/24. A host that already has the older "OZO AD Lab NAT" switch keeps using it. If both switches exist, the script stops and asks you to choose one with -InternalSwitchName.
 
@@ -63,7 +63,7 @@
     .PARAMETER WinAdkPath
     Specifies where to save the Windows ADK installer. Customization only. By default, it is saved in a new temporary folder that only administrators can change, and removed when the script ends. If you give a path, the installer is still downloaded, checked and run from the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabPath
-    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Windows Client and Builds\Windows Server, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace the two folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, Builds\Windows Client and Builds\Windows Server included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
+    Specifies the folder for the OZO Lab release. Customization only. The alias is OZOADLabPath. The default is "$Env:SystemDrive\ozo-lab". Only administrators can change the folder, apart from Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian, where the operator (the account added to the Hyper-V Administrators group) can edit, create and delete files and folders, including with File Explorer's New menu, but can't delete or replace those four folders themselves. The operator can read the rest of the folder, except Mount, which is for administrators only. Files the operator creates can't have their permissions changed, even by the operator. An existing folder is kept only if it is complete (apart from the empty Mount folder, which Git doesn't keep and the script creates, and the two Linux folders in Builds, which an earlier version's folder doesn't have and the script only warns about), is owned by Administrators or SYSTEM, blocks inheritance from the folder above it, and gives no permissions beyond these; otherwise the script stops and says why. A folder that only administrators can read, as earlier versions of this script made it, gets the operator's access added. The folder has one operator: if it is set up for another account, the script stops and names both accounts. If any account, the operator included, has permissions the script doesn't give, the script stops and shows the icacls command that removes them (for the operator, run the script again afterwards to give back the access it needs); for a local administrator's account, it only warns, because a local administrator can change the folder anyway. The script also refuses a folder that is, or holds, a junction or symbolic link, the folders in Builds included; Mount is checked but not searched, because a Windows image left mounted there by an interrupted ISO customization holds junctions of its own.
     .PARAMETER LabZipPath
     Specifies where to save the OZO Lab release archive while it is extracted. Customization only. The alias is OZOADLabZipPath. By default, it is saved in a new temporary folder that only administrators can change. If you give a path, the archive is still downloaded and extracted in the temporary folder, and a copy is saved at your path for you to keep; the script never reads that copy. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
     .PARAMETER LabReleaseUri
@@ -72,8 +72,10 @@
     Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. Customization only. GitHub names the archive's folder after the commit, and the script refuses an archive from any other commit. The default is the commit of the release this version of the script was tested with; if you change -LabReleaseUri, give the matching commit too.
     .PARAMETER EvaluationISOs
     Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is either a URI or a hashtable with the keys Uri and Sha256; a download whose SHA-256 hash doesn't match is deleted, and an ISO already in the folder whose hash doesn't match fails the step (it isn't deleted). The default downloads the Windows 11 Enterprise and Windows Server 2025 evaluation ISOs (build 26100.1742) and checks their hashes.
+    .PARAMETER LinuxISOs
+    Specifies the Linux ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources. Customization only. Each source is a hashtable with the keys Uri (a URI, or a list of URIs to try in order) and Sha256 (required). Hashes are checked as for -EvaluationISOs. The default downloads the AlmaLinux 10.3 boot ISO as almalinux.iso and the Debian 13.8.0 network installation ISO as debian.iso, the only versions that ozo-lab-customize-isos can customize.
     .PARAMETER CustomISOPaths
-    Specifies the custom ISOs that the installation needs. Installation only. The default is OZO-AD-Lab-Client.iso and OZO-AD-Lab-Server.iso in your Downloads folder.
+    Specifies the custom ISOs that the installation needs. Installation only. The default is OZO-AD-Lab-Windows-Client.iso and OZO-AD-Lab-Windows-Server.iso in your Downloads folder; with the default, the script also warns if OZO-Linux-Lab-AlmaLinux.iso or OZO-Linux-Lab-Debian.iso isn't there, because only the Linux lab needs them.
     .PARAMETER WhatIf
     Shows what the script would change without changing anything. The checks still run. The script doesn't offer to restart.
     .PARAMETER Confirm
@@ -83,9 +85,9 @@
     Prepares this host to build the custom ISOs.
     .EXAMPLE
     ozo-lab-implement-prerequisites -Installation
-    Prepares this host to install the lab VMs from the two custom ISOs in your Downloads folder.
+    Prepares this host to install the lab VMs from the custom ISOs in your Downloads folder.
     .EXAMPLE
-    ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Client.iso","D:\ISO\OZO-AD-Lab-Server.iso"
+    ozo-lab-implement-prerequisites -Installation -CustomISOPaths "D:\ISO\OZO-AD-Lab-Windows-Client.iso","D:\ISO\OZO-AD-Lab-Windows-Server.iso"
     Prepares this host with the custom ISOs in D:\ISO.
     .EXAMPLE
     ozo-lab-implement-prerequisites -Installation -Member 'CONTOSO\alice'
@@ -107,7 +109,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client and Builds\Windows Server. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.8.0 and OZOLogger 1.1.0 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -144,9 +146,26 @@ Param (
             Sha256 = "D0EF4502E350E3C6C53C15B1B3020D38A5DED011BF04998E950720AC8579B23D"
         }
     },
+    # The Linux ISOs are the exact versions that ozo-lab-customize-isos pins (AlmaLinux 10.3 and Debian 13.8.0); change both scripts together. The first URI works while the version is current and the second once the distribution archives it
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the Linux ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources.")][ValidateNotNull()][Hashtable]$LinuxISOs = @{
+        "almalinux.iso" = @{
+            Uri    = @(
+                "https://repo.almalinux.org/almalinux/10.3/isos/x86_64/AlmaLinux-10.3-x86_64-boot.iso",
+                "https://vault.almalinux.org/10.3/isos/x86_64/AlmaLinux-10.3-x86_64-boot.iso"
+            )
+            Sha256 = "D842DF0DCA98A3BF79C84CFCCE49505BA7A7F56F03DCB02639B8377410154F4D"
+        }
+        "debian.iso" = @{
+            Uri    = @(
+                "https://cdimage.debian.org/cdimage/release/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso",
+                "https://cdimage.debian.org/cdimage/archive/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"
+            )
+            Sha256 = "3770C7A54890F7574A68A8B402E553806A81D6BCCFB379554CAAD3A9A857931E"
+        }
+    },
     [Parameter(Mandatory=$false,ParameterSetName="Installation",HelpMessage="Specifies the custom ISOs that the installation needs.")][ValidateNotNullOrEmpty()][String[]]$CustomISOPaths = @(
-        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Client.iso"),
-        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Server.iso")
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Windows-Client.iso"),
+        (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-AD-Lab-Windows-Server.iso")
     )
 )
 # Use strict mode to catch uninitialized variables and missing properties
@@ -340,6 +359,7 @@ Function Save-OZOLabDownload {
 # OZOLabPrerequisites class
 Class OZOLabPrerequisites {
     # PROPERTIES: Hidden Booleans
+    Hidden [Boolean] $CustomISOPathsBound = $false
     Hidden [Boolean] $FeatureNameBound = $false
     Hidden [Boolean] $LabPathBound = $false
     Hidden [Boolean] $MemberBound = $false
@@ -389,6 +409,7 @@ Class OZOLabPrerequisites {
         $this.MemberBound     = ($BoundNames -contains "Member")
         $this.RerunCommand    = $RerunCommand
         $this.LabPathBound    = ($BoundNames -contains "LabPath")
+        $this.CustomISOPathsBound = ($BoundNames -contains "CustomISOPaths")
         $this.FeatureNameBound = ($BoundNames -contains "FeatureName")
         $this.SwitchNameBound = ($BoundNames -contains "InternalSwitchName")
         $this.CurrentUserSid  = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -413,7 +434,8 @@ Class OZOLabPrerequisites {
                     # Mode is Customization; run the downloads first, so any restart comes last
                     $this.StepAdk()
                     $this.StepLabResources()
-                    $this.StepEvaluationISOs()
+                    $this.StepISOs("EvaluationISOs",$this.Settings.EvaluationISOs,"evaluation ISO",$false)
+                    $this.StepISOs("LinuxISOs",$this.Settings.LinuxISOs,"Linux ISO",$true)
                 } Else {
                     # Mode is Installation; check the hand-over ISOs
                     $this.StepCustomISOs()
@@ -1165,7 +1187,14 @@ Class OZOLabPrerequisites {
             # Folder passed; set the full paths and the operator's name; .NET resolves a relative path against the process's folder, not PowerShell's
             [String] $LabFullPath = $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath)
             [String] $MountPath = Join-Path -Path $LabFullPath -ChildPath "Mount"
-            [String] $Access = "Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Windows Client and Builds\Windows Server."
+            [String] $Access = $this.GetAccessText($LabFullPath)
+            # Find the Builds folders it lacks; this script doesn't add them to an existing folder
+            [String[]] $MissingBuilds = [OZOLabPrerequisites]::GetBuildFolders($LabFullPath,$false)
+            # Determine if any are missing
+            If ($MissingBuilds.Count -gt 0) {
+                # Folders are missing; warn and say how to get them
+                $this.ozoLogger.Write(("'" + $LabPath + "' doesn't have " + [OZOLabPrerequisites]::JoinNames($MissingBuilds) + ", because it is from an earlier version of the lab, so ozo-lab-customize-isos can't build every custom ISO. To get what's missing, move '" + $LabPath + "' aside, run this script again, which creates a new one, and copy any changes you made in Builds into it."),"Warning")
+            }
             # Try to find, and then make, the changes the operator layout still needs (D20); a folder from an earlier version is strictly admin-only and is migrated here
             Try {
                 # Find the changes without making them
@@ -1269,13 +1298,20 @@ Class OZOLabPrerequisites {
                 }
                 # Make Administrators the owner of everything copied, so a later run can tell this folder from one another account created
                 $this.SetAdministratorsOwner($Staging)
-                # Give the operator read access to the folder and Modify in Builds\Windows Client and Builds\Windows Server, while the staging folder is still out of reach (D20)
+                # Give the operator read access to the folder and Modify in the Builds folders, while the staging folder is still out of reach (D20)
                 $null = $this.SetLabLayout($Staging,$this.TargetSid,$true)
                 # Move the staging folder into place with .NET, which fails if the lab folder appeared during the download; Move-Item would move the staging folder inside it instead
                 [System.IO.Directory]::Move($Staging,$LabFullPath)
                 # Staging folder is now the lab folder; record the change
                 $StagingCreated = $false
-                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'. Only administrators can change it; " + $this.TargetName + " can read it and edit Builds\Windows Client and Builds\Windows Server."))
+                $this.AddResult($Step,"Changed",("Extracted the OZO Lab release to '" + $LabPath + "'. " + $this.GetAccessText($LabFullPath)))
+                # Find the Builds folders the release lacks
+                [String[]] $MissingBuilds = [OZOLabPrerequisites]::GetBuildFolders($LabFullPath,$false)
+                # Determine if any are missing
+                If ($MissingBuilds.Count -gt 0) {
+                    # Folders are missing; warn, without suggesting a new download, which would be the same release
+                    $this.ozoLogger.Write(("The OZO Lab release doesn't have " + [OZOLabPrerequisites]::JoinNames($MissingBuilds) + ", so ozo-lab-customize-isos can't build every custom ISO."),"Warning")
+                }
                 # Save a copy of the checked archive where the operator asked, if they did; the script never reads it back
                 $this.SaveOperatorCopy($ZipPath,[String]$this.Settings.LabZipPath,"OZO Lab release archive")
                 # Success
@@ -1376,7 +1412,7 @@ Class OZOLabPrerequisites {
                 # Folder inherits; return the refusal
                 return ($Refusing + "it inherits permissions from the folder above it, so accounts other than Administrators and SYSTEM may be able to change it." + $Remove)
             }
-            # Load-bearing (D22): the operator can turn Builds\Windows Client or Builds\Windows Server, or anything in them, into a junction, and this walk is what refuses it before any elevated write; keep it before every change to the folder
+            # Load-bearing (D22): the operator can turn any of the Builds folders, or anything in them, into a junction, and this walk is what refuses it before any elevated write; keep it before every change to the folder
             # Find the first junction or symbolic link in the folder from the listing's attributes, and keep every other item to check its permissions; PowerShell 7 doesn't follow reparse points when listing, but Windows PowerShell 5.1 follows junctions with -Recurse, so stopping at the first match keeps it from walking through one; Mount is checked but not searched, because a Windows image left mounted there holds junctions of its own
             [System.Collections.Generic.List[String]] $Items = @()
             $Link = Get-ChildItem -LiteralPath $LabPath -Force -ErrorAction Stop | ForEach-Object {
@@ -1402,14 +1438,14 @@ Class OZOLabPrerequisites {
                 # Folder holds a reparse point; return the refusal
                 return ($Refusing + "'" + $Link.FullName + "' is a junction or symbolic link (a reparse point), which the OZO Lab release never contains." + $Remove)
             }
-            # Set the two folders where the operator may have Modify
-            [String[]] $Builds = @((Join-Path -Path $FullPath -ChildPath "Builds\Windows Client"),(Join-Path -Path $FullPath -ChildPath "Builds\Windows Server"))
+            # Set the folders where the operator may have Modify
+            [String[]] $Builds = @([OZOLabPrerequisites]::BuildFolders | ForEach-Object { Join-Path -Path $FullPath -ChildPath $_ })
             # Set up the operators found and the other accounts with permissions, by SID, with the first item each was found on
             [System.Collections.Generic.List[String]] $Operators = @()
             $Extra = [Ordered]@{}
             # Iterate over the folder and everything in it; only explicit Allow entries matter, because the folder blocks inheritance and a Deny entry only takes access away
             ForEach ($ItemPath in @(@($FullPath) + $Items.ToArray())) {
-                # Set the item's kind: the lab folder, one of the two Builds folders, or anything else
+                # Set the item's kind: the lab folder, one of the Builds folders, or anything else
                 [Boolean] $IsRoot = ($ItemPath -eq $FullPath)
                 [Boolean] $IsBuild = ($Builds -contains $ItemPath)
                 # Read the item's explicit Allow entries; the root's were read above
@@ -1491,10 +1527,32 @@ Class OZOLabPrerequisites {
         return ("icacls " + [Char]34 + $LabPath + [Char]34 + " /remove:g *" + $Sid + " /T /C")
     }
     # PROPERTIES and METHODS for the operator layout (D20)
-    # Read and list, as ReadAndExecute plus Synchronize; Modify plus Synchronize; and, on each Builds folder itself, create files and folders plus write its attributes and extended attributes (WriteData, AppendData, WriteExtendedAttributes, WriteAttributes: 0x116). With read and list, that adds up to FILE_GENERIC_WRITE, which File Explorer's New menu needs to offer file types (found on the real host, 2026-12-07); never DELETE, DeleteSubdirectoriesAndFiles, WRITE_DAC or WRITE_OWNER, so the operator can't delete or replace the two folders or open up their permissions. The operator can still empty a Builds folder and turn it into a junction in place (WriteData or WriteAttributes is enough); the reparse-point walk in TestLabAcl, and Customize-ISOs' own checks, refuse that before any elevated write (D22)
+    # Read and list, as ReadAndExecute plus Synchronize; Modify plus Synchronize; and, on each Builds folder itself, create files and folders plus write its attributes and extended attributes (WriteData, AppendData, WriteExtendedAttributes, WriteAttributes: 0x116). With read and list, that adds up to FILE_GENERIC_WRITE, which File Explorer's New menu needs to offer file types (found on the real host, 2026-12-07); never DELETE, DeleteSubdirectoriesAndFiles, WRITE_DAC or WRITE_OWNER, so the operator can't delete or replace those folders or open up their permissions. The operator can still empty a Builds folder and turn it into a junction in place (WriteData or WriteAttributes is enough); the reparse-point walk in TestLabAcl, and Customize-ISOs' own checks, refuse that before any elevated write (D22)
     static [Int64] $ReadRights = 1179817
     static [Int64] $ModifyRights = 1245631
     static [Int64] $CreateRights = 278
+    # The folders where the operator gets Modify: the only list, used both to give it and to check it, because if the two differed, TestLabAcl would refuse the permissions SetLabLayout gave. GetMissingLabItems doesn't use it, because a lab folder from before the Linux folders is still complete
+    static [String[]] $BuildFolders = @("Builds\Windows Client","Builds\Windows Server","Builds\AlmaLinux","Builds\Debian")
+    # METHODS: GetBuildFolders static method
+    static [String[]] GetBuildFolders([String]$Path,[Boolean]$Present) {
+        # Return the Builds folders that the lab folder has, or, if Present is false, the ones it lacks
+        return @([OZOLabPrerequisites]::BuildFolders | Where-Object { (Test-Path -LiteralPath (Join-Path -Path $Path -ChildPath $_) -PathType Container) -eq $Present })
+    }
+    # METHODS: JoinNames static method
+    static [String] JoinNames([String[]]$Names) {
+        # Determine if there are fewer than two names
+        If ($Names.Count -lt 2) {
+            # There is nothing to join with "and"; return the name, or an empty string
+            return ($Names -join "")
+        }
+        # Return the names with commas, and "and" before the last
+        return (($Names[0..($Names.Count - 2)] -join ", ") + " and " + $Names[-1])
+    }
+    # METHODS: GetAccessText method
+    Hidden [String] GetAccessText([String]$Path) {
+        # Return who can use the lab folder, for the result messages
+        return ("Only administrators can change it; " + $this.TargetName + " can read it and edit " + [OZOLabPrerequisites]::JoinNames([OZOLabPrerequisites]::GetBuildFolders($Path,$true)) + ".")
+    }
     # METHODS: GetRightsMask static method
     static [Int64] GetRightsMask([Object]$Rule) {
         # Read the access mask as an unsigned number; generic rights, which icacls writes on inherit-only entries, read as negative numbers
@@ -1572,7 +1630,7 @@ Class OZOLabPrerequisites {
     }
     # METHODS: SetLabLayout method
     Hidden [String[]] SetLabLayout([String]$Path,[String]$Sid,[Boolean]$Apply) {
-        # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in Builds\Windows Client and Builds\Windows Server with OWNER RIGHTS limited to Modify
+        # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in the Builds folders with OWNER RIGHTS limited to Modify
         [System.Collections.Generic.List[String]] $Changes = @()
         [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
         # Set Mount; it comes first, so the operator's read access never reaches it
@@ -1602,8 +1660,8 @@ Class OZOLabPrerequisites {
             }
             $Changes.Add(("let " + $Name + " read the lab folder"))
         }
-        # Iterate over the two Builds folders
-        ForEach ($Build in @("Builds\Windows Client","Builds\Windows Server")) {
+        # Iterate over the Builds folders that exist; a lab folder from an earlier version lacks the Linux ones
+        ForEach ($Build in [OZOLabPrerequisites]::GetBuildFolders($Path,$true)) {
             [String] $BuildPath = Join-Path -Path $Path -ChildPath $Build
             $Acl = Get-Acl -LiteralPath $BuildPath -ErrorAction Stop
             [Boolean] $Missing = $false
@@ -1635,10 +1693,8 @@ Class OZOLabPrerequisites {
         # Return the changes
         return $Changes.ToArray()
     }
-    # METHODS: StepEvaluationISOs method
-    Hidden [Void] StepEvaluationISOs() {
-        # Set the step name
-        [String] $Step = "EvaluationISOs"
+    # METHODS: StepISOs method
+    Hidden [Void] StepISOs([String]$Step,[Hashtable]$ISOs,[String]$Kind,[Boolean]$HashRequired) {
         # Determine if the lab folder is not ready
         [String] $LabStatus = $this.GetStatus("LabResources")
         If (@("Satisfied","Changed") -notcontains $LabStatus) {
@@ -1659,21 +1715,27 @@ Class OZOLabPrerequisites {
         [System.Collections.Generic.List[String]] $Problems = @()
         [Boolean] $Declined = $false
         # Iterate over the ISOs in name order
-        ForEach ($Name in @($this.Settings.EvaluationISOs.Keys | Sort-Object)) {
+        ForEach ($Name in @($ISOs.Keys | Sort-Object)) {
             # Set the target path
             [String] $Target = Join-Path -Path $IsoDir -ChildPath $Name
-            # Read the source: a URI, or a hashtable with Uri and Sha256
-            $Source = $this.Settings.EvaluationISOs[$Name]
-            [String] $Uri = ""
+            # Read the source: a URI, or a hashtable with Uri, which may be a list of URIs to try in order, and Sha256
+            $Source = $ISOs[$Name]
+            [String[]] $Uris = @()
             [String] $Sha256 = ""
             # Determine if the source is a dictionary
             If ($Source -is [System.Collections.IDictionary]) {
                 # Source is a dictionary; read its Uri and Sha256
-                $Uri = [String]$Source["Uri"]
+                $Uris = @(@($Source["Uri"]) | ForEach-Object { [String]$_ } | Where-Object { [String]::IsNullOrEmpty($_) -eq $false })
                 $Sha256 = [String]$Source["Sha256"]
             } Else {
                 # Source is a URI
-                $Uri = [String]$Source
+                $Uris = @(@($Source) | ForEach-Object { [String]$_ } | Where-Object { [String]::IsNullOrEmpty($_) -eq $false })
+            }
+            # Determine if a hash is required and the source doesn't have a whole one
+            If ($HashRequired -eq $true -And $Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+                # Hash is missing or malformed; record the problem and go to the next ISO
+                $Problems.Add(($Name + ": no valid SHA-256 hash; give one of 64 hexadecimal digits as Sha256"))
+                continue
             }
             # Determine if the ISO is already there; check its hash when one is pinned, and never delete it
             If ((Test-Path -LiteralPath $Target -PathType Leaf) -eq $true) {
@@ -1703,24 +1765,42 @@ Class OZOLabPrerequisites {
                 continue
             }
             # Determine if the source has no URI
-            If ([String]::IsNullOrEmpty($Uri) -eq $true) {
+            If ($Uris.Count -eq 0) {
                 # Source has no URI; record the problem and go to the next ISO
                 $Problems.Add(($Name + ": no URI"))
                 continue
             }
             # Determine if ShouldProcess confirms the download
-            If ($this.Cmdlet.ShouldProcess($Target,"Download evaluation ISO")) {
-                # Try to download the ISO
-                Try {
-                    # Log and download the ISO, checking its hash
-                    $this.ozoLogger.Write(("Downloading " + $Name + "; this can take a long time."),"Information")
-                    $this.InvokeDownload($Uri,$Target,$Sha256)
-                    # Record the download
-                    $Downloaded.Add($Name)
-                    # Success
-                } Catch {
-                    # Failure; record the problem
-                    $Problems.Add(($Name + ": " + $_.Exception.Message))
+            If ($this.Cmdlet.ShouldProcess($Target,("Download " + $Kind))) {
+                # Log the download
+                $this.ozoLogger.Write(("Downloading " + $Name + "; this can take a long time."),"Information")
+                [System.Collections.Generic.List[String]] $Failures = @()
+                # Iterate over the URIs in order, until one gives the ISO
+                ForEach ($Uri in $Uris) {
+                    # Try to download the ISO
+                    Try {
+                        # Download the ISO, checking its hash; record it and stop trying
+                        $this.InvokeDownload($Uri,$Target,$Sha256)
+                        $Downloaded.Add($Name)
+                        $Failures.Clear()
+                        break
+                        # Success
+                    } Catch {
+                        # Failure; keep the reason, with the URI when there is more than one
+                        [String] $Failure = $_.Exception.Message
+                        If ($Uris.Count -gt 1) { $Failure = "'" + $Uri + "' (" + $Failure + ")" }
+                        $Failures.Add($Failure)
+                        # Determine if there is another URI to try
+                        If ($Failures.Count -lt $Uris.Count) {
+                            # There is another URI; warn and try it
+                            $this.ozoLogger.Write(("Unable to download " + $Name + " from " + $Failure + "; trying the next address."),"Warning")
+                        }
+                    }
+                }
+                # Determine if every URI failed
+                If ($Failures.Count -gt 0) {
+                    # Every URI failed; record the problem
+                    $Problems.Add(($Name + ": " + ($Failures -join "; ")))
                 }
             } Else {
                 # ShouldProcess does not confirm
@@ -1730,18 +1810,18 @@ Class OZOLabPrerequisites {
         # Determine if any ISO had a problem
         If ($Problems.Count -gt 0) {
             # ISOs had problems; record the failure
-            $this.AddResult($Step,"Failed",("Problems with the evaluation ISOs: " + ($Problems -join "; ") + ". Put the right ISOs into '" + $IsoDir + "' with these names, or run this script again."))
+            $this.AddResult($Step,"Failed",("Problems with the " + $Kind + "s: " + ($Problems -join "; ") + ". Put the right ISOs into '" + $IsoDir + "' with these names, or run this script again."))
         # ElseIf determine if a download was declined
         } ElseIf ($Declined -eq $true) {
             # Download declined; record it as declined
-            $this.AddResult($Step,"Declined",("Would download the evaluation ISOs into '" + $IsoDir + "'."))
+            $this.AddResult($Step,"Declined",("Would download the " + $Kind + "s into '" + $IsoDir + "'."))
         # ElseIf determine if any ISO was downloaded
         } ElseIf ($Downloaded.Count -gt 0) {
             # ISOs downloaded; record the change
             $this.AddResult($Step,"Changed",("Downloaded " + ($Downloaded -join ", ") + "."))
         } Else {
             # All ISOs are present; record them as satisfied
-            $this.AddResult($Step,"Satisfied",("The evaluation ISOs are in '" + $IsoDir + "'."))
+            $this.AddResult($Step,"Satisfied",("The " + $Kind + "s are in '" + $IsoDir + "'."))
         }
     }
     # METHODS: StepCustomISOs method
@@ -1752,10 +1832,20 @@ Class OZOLabPrerequisites {
         # Determine if any ISO is missing
         If ($Missing.Count -gt 0) {
             # ISOs are missing; record the failure
-            $this.AddResult($Step,"Failed",("Missing the custom ISOs " + ($Missing -join ", ") + ". Get them from whoever built them with ozo-ad-lab-customize-isos, put them there or pass -CustomISOPaths, and run this script again."))
+            $this.AddResult($Step,"Failed",("Missing the custom ISOs " + ($Missing -join ", ") + ". Get them from whoever built them with ozo-lab-customize-isos, put them there or pass -CustomISOPaths, and run this script again."))
         } Else {
             # ISOs are present; record them as satisfied
             $this.AddResult($Step,"Satisfied","The custom ISOs are present.")
+        }
+        # Determine if -CustomISOPaths was not given; the Linux lab is optional, so its ISOs only get a warning
+        If ($this.CustomISOPathsBound -eq $false) {
+            # -CustomISOPaths was not given; find the missing Linux ISOs
+            [String[]] $MissingLinux = @($this.Settings.CustomLinuxISOPaths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -eq $false })
+            # Determine if any is missing
+            If ($MissingLinux.Count -gt 0) {
+                # ISOs are missing; warn
+                $this.ozoLogger.Write(("Missing the Linux lab's custom ISOs " + ($MissingLinux -join ", ") + ". You need them only for the Linux lab: get them from whoever built them with ozo-lab-customize-isos and put them there."),"Warning")
+            }
         }
     }
     # METHODS: StepNetwork method
@@ -2060,7 +2150,7 @@ Class OZOLabPrerequisites {
         # Determine if the mode is Customization
         If ($this.Mode -eq "Customization") {
             # Mode is Customization; point to the ISO customization and the hand-over
-            $Next = "Next, run ozo-ad-lab-customize-isos to build the two custom ISOs, then hand them to whoever installs the lab; see https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/ ."
+            $Next = "Next, run ozo-lab-customize-isos to build the custom ISOs, then hand them to whoever installs the lab; see https://onezeroone.dev/ozo-lab-part-ii-customize-the-installer-isos/ ."
         }
         # Set the removal note for the Hyper-V Administrators membership
         [String] $RemovalNote = ""
@@ -2116,8 +2206,8 @@ Class OZOLabPrerequisites {
     }
     # METHODS: BuildRerunCommand static method
     static [String] BuildRerunCommand([String]$CommandText,[String]$Mode,[System.Collections.IDictionary]$Bound) {
-        # Set the parameters that are never repeated: common parameters, the mode switches and -EvaluationISOs, which is a hashtable
-        [String[]] $Skip = @("Verbose","Debug","ErrorAction","WarningAction","InformationAction","ProgressAction","ErrorVariable","WarningVariable","InformationVariable","OutVariable","OutBuffer","PipelineVariable","WhatIf","Confirm","Customization","Installation","EvaluationISOs")
+        # Set the parameters that are never repeated: common parameters, the mode switches, and -EvaluationISOs and -LinuxISOs, which are hashtables
+        [String[]] $Skip = @("Verbose","Debug","ErrorAction","WarningAction","InformationAction","ProgressAction","ErrorVariable","WarningVariable","InformationVariable","OutVariable","OutBuffer","PipelineVariable","WhatIf","Confirm","Customization","Installation","EvaluationISOs","LinuxISOs")
         # Start with the command and the mode switch
         [System.Collections.Generic.List[String]] $Parts = @()
         $Parts.Add($CommandText)
@@ -2153,10 +2243,13 @@ Class OZOLabPrerequisites {
         }
         # Join the parts
         [String] $Command = $Parts -join " "
-        # Determine if -EvaluationISOs was given; it can't be repeated as text
-        If (@($Bound.Keys) -contains "EvaluationISOs") {
-            # -EvaluationISOs was given; add a placeholder for it
-            $Command += " -EvaluationISOs <the same hashtable as before>"
+        # Iterate over the hashtable parameters; they can't be repeated as text
+        ForEach ($Name in @("EvaluationISOs","LinuxISOs")) {
+            # Determine if the parameter was given
+            If (@($Bound.Keys) -contains $Name) {
+                # Parameter was given; add a placeholder for it
+                $Command += (" -" + $Name + " <the same hashtable as before>")
+            }
         }
         # Return
         return $Command
@@ -2388,7 +2481,12 @@ If ($MyInvocation.InvocationName -ne ".") {
         LabReleaseUri      = $LabReleaseUri
         LabReleaseCommit   = $LabReleaseCommit
         EvaluationISOs     = $EvaluationISOs
+        LinuxISOs          = $LinuxISOs
         CustomISOPaths     = $CustomISOPaths
+        CustomLinuxISOPaths = @(
+            (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-AlmaLinux.iso"),
+            (Join-Path -Path $Env:UserProfile -ChildPath "Downloads\OZO-Linux-Lab-Debian.iso")
+        )
         Member             = $Member
     }
     # Set the command to show for running again: the bare name if this script is found on the PATH, otherwise its full path

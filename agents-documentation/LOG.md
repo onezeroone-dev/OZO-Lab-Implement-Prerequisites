@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-10 (Linux ISOs)
+
+- Agents: the consultant, Pshelly.
+- Built the linux-isos plan's step 4 for this repo: `-LinuxISOs`, one list of four Builds folders, the `-Installation` warning. 419/419 on 7 and 5.1; 22 mutants, all killed: L1-L9 (hash checks, address fallback), B1-B8 (folder list and grants), I1-I3 (`-Installation`), R1-R2 (rerun command).
+
 ## 2026-12-09 (Windows build folders renamed)
 
 - Agents: the consultant.

@@ -178,6 +178,7 @@ Describe "Parameters and help" {
         @{ Name = "LabZipPath"; Sets = "Customization" }
         @{ Name = "LabReleaseUri"; Sets = "Customization" }
         @{ Name = "EvaluationISOs"; Sets = "Customization" }
+        @{ Name = "LinuxISOs"; Sets = "Customization" }
         @{ Name = "LabReleaseCommit"; Sets = "Customization" }
         @{ Name = "CustomISOPaths"; Sets = "Installation" }
     ) {
@@ -223,6 +224,15 @@ Describe "Parameters and help" {
         $Default = ($script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "EvaluationISOs" }).DefaultValue.Extent.Text
         ([Regex]::Matches($Default, 'Sha256 = "[0-9A-F]{64}"')).Count | Should -Be 2
     }
+    It "pins <Name> to the version ozo-lab-customize-isos customizes, from <First> and then the archive" -ForEach @(
+        @{ Name = "almalinux.iso"; Hash = "d842df0dca98a3bf79c84cfcce49505ba7a7f56f03dcb02639b8377410154f4d"; First = "https://repo.almalinux.org/almalinux/10.3/isos/x86_64/AlmaLinux-10.3-x86_64-boot.iso"; Second = "https://vault.almalinux.org/10.3/isos/x86_64/AlmaLinux-10.3-x86_64-boot.iso" }
+        @{ Name = "debian.iso"; Hash = "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e"; First = "https://cdimage.debian.org/cdimage/release/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"; Second = "https://cdimage.debian.org/cdimage/archive/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso" }
+    ) {
+        $Default = ($script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "LinuxISOs" }).DefaultValue.SafeGetValue()
+        $Default.Count | Should -Be 2
+        $Default[$Name].Sha256 | Should -Be $Hash
+        @($Default[$Name].Uri) | Should -Be @($First, $Second)
+    }
     It "has a synopsis, a description, examples for both modes, inputs, outputs, links and notes" {
         $script:Help.Synopsis | Should -Not -BeNullOrEmpty
         ($script:Help.Description | Out-String) | Should -Match "3010"
@@ -245,7 +255,7 @@ Describe "Parameters and help" {
         $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only."))
         $Notes.Trim() | Should -Match "for details\.$"
     }
-    It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "CustomISOPaths") {
+    It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "LinuxISOs", "CustomISOPaths") {
         $Name = $_
         $HelpText = (($script:Help.parameters.parameter | Where-Object { $_.name -eq $Name }).description | Out-String).Trim()
         $HelpText | Should -Not -BeNullOrEmpty
@@ -285,7 +295,7 @@ Describe "Parameters and help" {
     }
     It "names in the -LabPath help the operator's access, the one-operator rule, the icacls command and the local-administrator warning (D20)" {
         $LabHelp = (($script:Help.parameters.parameter | Where-Object { $_.name -eq "LabPath" }).description | Out-String) -replace '\s+', ' '
-        ForEach ($Pattern in @("\bBuilds\\Windows Client\b[^.]*\boperator\b[^.]*\bedit\b", "\bMount\b[^.]*\badministrators only\b", "\bone operator\b", "\bicacls\b", "\blocal administrator\b[^.]*\bwarns\b")) {
+        ForEach ($Pattern in @("\bBuilds\\Windows Client\b[^.]*\bBuilds\\Windows Server\b[^.]*\bBuilds\\AlmaLinux\b[^.]*\bBuilds\\Debian\b[^.]*\boperator\b[^.]*\bedit\b", "\bMount\b[^.]*\badministrators only\b", "\bone operator\b", "\bicacls\b", "\blocal administrator\b[^.]*\bwarns\b")) {
             $LabHelp | Should -Match $Pattern -Because ("the -LabPath help must say " + $Pattern)
         }
         (($script:Help.alertSet | Out-String) -replace '\s+', ' ') | Should -Match "System Image Manager as Administrator"

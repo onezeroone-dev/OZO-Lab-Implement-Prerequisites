@@ -84,7 +84,7 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         Function New-LiveLabTree {
             [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes only under the folder in $Env:TEMP that these tests create.')]
             Param ([String]$Path)
-            ForEach ($Item in @("Builds\Windows Client", "Builds\Windows Server", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount")) {
+            ForEach ($Item in @("Builds\Windows Client", "Builds\Windows Server", "Builds\AlmaLinux", "Builds\Debian", "WIM\Windows Client", "WIM\Windows Server", "ISO", "Mount")) {
                 $null = New-Item -ItemType Directory -Path (Join-Path -Path $Path -ChildPath $Item) -Force
             }
             Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "README.md") -Value "OZO Lab"
@@ -167,7 +167,7 @@ Describe "Ownership and existing lab folders on a real file system (PaulBlart st
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Windows Client\Autounattend.xml")) -band $Modify) | Should -Be $Modify
         ((Get-OperatorRight (Join-Path -Path $Path -ChildPath "Builds\Windows Client")) -band [Int64][System.Security.AccessControl.FileSystemRights]::Delete) | Should -Be 0
         # On each Builds folder itself: the inherited read and list, plus exactly create files and folders and write attributes and extended attributes (0x116); Synchronize grants no write
-        ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server")) {
+        ForEach ($Build in @("Builds\Windows Client", "Builds\Windows Server", "Builds\AlmaLinux", "Builds\Debian")) {
             ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band $Read) | Should -Be $Read -Because "$Build itself"
             ((Get-OperatorRight (Join-Path -Path $Path -ChildPath $Build)) -band (-bnot ($Read -bor [Int64]0x100000))) | Should -Be ([Int64]0x116) -Because "$Build itself"
         }
