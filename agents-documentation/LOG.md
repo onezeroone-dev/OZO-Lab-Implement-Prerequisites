@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-13 (release step 2a: OZO-Lab v2.0.0 pinned; Contesta)
+
+- Agents: the consultant, Contesta.
+- `-LabReleaseCommit` default set to `fa926cf2b1cc5788b359ee3642ac100ddc12e09f` (`git rev-parse v2.0.0^{commit}`; the release is immutable); RELEASE STEP comment reworded; Script.Tests default and marker assertions updated.
+- 469/469 on 7.6.11 and 5.1, PSSA 0, **green and sound**. Killed: M1 old script with the new tests (default and marker tests fail); M2 last SHA digit changed. P1 probe: the real v2.0.0 zipball's folder is `onezeroone-dev-OZO-Lab-fa926cf`, and TestReleaseCommit accepts it with the pin.
+- Gap (minor, not blocking): no test ties the default SHA to the folder name; Pshelly, optional (STATUS.md).
+
 ## 2026-12-10 (Contesta: D29, final run)
 
 - Agents: the consultant, Contesta.

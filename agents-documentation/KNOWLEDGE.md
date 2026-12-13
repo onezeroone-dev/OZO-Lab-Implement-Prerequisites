@@ -62,10 +62,14 @@ They're in git history if needed.
 - Version 1.0.0. `#Requires -Version 5.1`, OZO 1.9.1, OZOLogger 1.2.1,
   `-RunAsAdministrator` (`ozo-lab-implement-prerequisites.ps1:1-3`).
   **Verified**.
-- **Release pin:** `-LabReleaseCommit` defaults to `SET-AT-RELEASE`
-  (`# RELEASE STEP:` comment in the `Param` block). Until it's replaced with the
-  OZO-Lab v2.0.0 commit SHA, every real `-Customization` run fails at
-  LabResources, on purpose (D13). **Verified** (reading).
+- **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.0.0 tag's
+  full commit SHA, `fa926cf2b1cc5788b359ee3642ac100ddc12e09f` (pinned
+  2026-12-13; `# RELEASE STEP:` comment in the `Param` block). A non-hex
+  value such as the old placeholder `SET-AT-RELEASE` still makes
+  LabResources fail, on purpose (D13). For a new OZO-Lab release, change
+  `-LabReleaseUri` and the SHA together, with their default assertions in
+  `Tests/Unit/Script.Tests.ps1`. **Verified** (reading; the SHA from
+  `git rev-parse v2.0.0^{commit}`).
 - **Downloads (D15):** the ADK installer, the release zip and the
   evaluation ISOs are downloaded as `.partial` files and renamed with
   `[System.IO.File]::Move`, which fails rather than nesting if a folder has

@@ -211,7 +211,7 @@ Describe "Parameters and help" {
         @{ Name = "LabPath"; Default = '(Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab")' }
         @{ Name = "LabZipPath"; Default = '""' }
         @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0"' }
-        @{ Name = "LabReleaseCommit"; Default = '"SET-AT-RELEASE"' }
+        @{ Name = "LabReleaseCommit"; Default = '"fa926cf2b1cc5788b359ee3642ac100ddc12e09f"' }
     ) {
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $Parameter.DefaultValue.Extent.Text | Should -Be $Default
@@ -272,7 +272,7 @@ Describe "Parameters and help" {
         $Marker.Count | Should -Be 1
         # The line after the marker must declare the -LabReleaseCommit parameter
         $Lines[[Array]::IndexOf($Lines, $Marker[0]) + 1] | Should -Match '\[String\]\$LabReleaseCommit\b'
-        $Marker[0] | Should -Match "SET-AT-RELEASE"
+        $Marker[0] | Should -Not -Match "SET-AT-RELEASE"
         $Marker[0] | Should -Match "v2\.0\.0"
         $Marker[0] | Should -Match "commit SHA"
     }
