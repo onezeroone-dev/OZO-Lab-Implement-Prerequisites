@@ -198,3 +198,10 @@ supersedes the old one, and note that in the old entry.
 
 - **Decision (the human):** make the script a little more verbose. A message says which ISO is being hashed and its size, after a download as well as for an existing ISO, and another says the hash matches. No progress bar: that would mean replacing `Get-FileHash` with our own code.
 - "This can take a minute or two" appears only from 4 GB, so for the Windows ISOs (5.0 and 5.6 GB) but not the Linux ones (under 1 GB). Sizes are binary, as in File Explorer, with a decimal point in every culture.
+
+## D30: The release pin is set, and tested against the folder check (2026-12-13)
+
+- **Decision (consultant, at release step 2a; agreed by the human):** `-LabReleaseCommit` defaults to the OZO-Lab v2.0.0 commit, `fa926cf2b1cc5788b359ee3642ac100ddc12e09f`, from `git rev-parse v2.0.0^{commit}`; the release is immutable. The RELEASE STEP comment now says to change `-LabReleaseUri` and the SHA together at the next OZO-Lab release.
+- **Kept:** the refusal of a non-hex value such as `SET-AT-RELEASE` (D13), and its regression test; it still guards a hand-passed placeholder.
+- **Added (the human: "fixing now is almost always better than waiting"):** a unit test that the default is 40 lowercase hex digits and passes `TestReleaseCommit` for GitHub's `onezeroone-dev-OZO-Lab-<7 digits>` folder. A wrong but well-formed commit passes it by design; the exact-string default test guards which commit.
+- **Revisit:** at the next OZO-Lab release; or if GitHub changes how it names zipball folders.
