@@ -356,4 +356,15 @@ Describe "Test seam" {
         Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
         Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
     }
+    It "pins -LabReleaseCommit to a full commit that the release folder check accepts" {
+        # Read the default without its quotes; it must be a full, lowercase commit, because any 7 to 40 hex digits would pass the folder check
+        $Default = ($script:Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "LabReleaseCommit" }).DefaultValue.SafeGetValue()
+        $Default | Should -MatchExactly '^[0-9a-f]{40}$'
+        # Load the class; GitHub names the zipball's top folder after the first 7 hex digits of the commit, and an empty string means the commits match
+        $Class = & {
+            . $script:ScriptUnderTest -Installation
+            [OZOLabPrerequisites]
+        }
+        $Class::TestReleaseCommit(("onezeroone-dev-OZO-Lab-" + $Default.Substring(0, 7)), $Default) | Should -BeExactly ""
+    }
 }

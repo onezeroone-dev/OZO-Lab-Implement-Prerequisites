@@ -3,7 +3,8 @@
 Last handoff: 2026-12-10 (release step 2a done 2026-12-13)
 
 **Where it stands:** the code and docs for 1.0.0 are done; what's left is the
-Live run and a real `-Installation` (below). **469/469 on 7 and 5.1, PSSA 0.**
+Live run and a real `-Installation` (below). **470/470 on 7 and 5.1, PSSA 0**
+(Contesta, 2026-12-13: green and sound).
 
 - Contesta, 2026-12-10, on the final code, D29 included: **green and sound**.
 - The Live tests were edited on 2026-12-10, not run.
@@ -37,10 +38,9 @@ None.
    domain user elevating with domain-admin credentials on the lab client.
 4. **Done 2026-12-13 (release step 2a):** `-LabReleaseCommit` pinned to
    OZO-Lab v2.0.0, `fa926cf2b1cc5788b359ee3642ac100ddc12e09f`; Contesta: 469/469
-   on 7 and 5.1, PSSA 0, green and sound (LOG.md). Still to do: the CHANGELOG
-   date, then merge-release and publishing. Optional (Pshelly): a unit test
-   that the default SHA's first 7 digits pass `TestReleaseCommit` with the
-   folder name `onezeroone-dev-OZO-Lab-<7>`, and the default is 40 hex digits. After
+   on 7 and 5.1, PSSA 0, green and sound (LOG.md). Then Pshelly's pin test
+   and the CHANGELOG dates (2026-Dec-13); Contesta: 470/470, green and sound.
+   Next: merge-release and publishing. After
    publishing, check what `Install-Script` pulls in (D18; see OZO-Lab D13
    for the latest-dependency pitfall).
 
