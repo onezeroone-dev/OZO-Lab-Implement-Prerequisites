@@ -1,0 +1,167 @@
+# Session log
+
+Newest first. Use 3–6 lines per session.
+
+## 2026-12-13 (release step 2a: OZO-Lab v2.0.0 pinned; Contesta)
+
+- Agents: the consultant, Contesta.
+- `-LabReleaseCommit` default set to `fa926cf2b1cc5788b359ee3642ac100ddc12e09f` (`git rev-parse v2.0.0^{commit}`; the release is immutable); RELEASE STEP comment reworded; Script.Tests default and marker assertions updated.
+- 469/469 on 7.6.11 and 5.1, PSSA 0, **green and sound**. Killed: M1 old script with the new tests (default and marker tests fail); M2 last SHA digit changed. P1 probe: the real v2.0.0 zipball's folder is `onezeroone-dev-OZO-Lab-fa926cf`, and TestReleaseCommit accepts it with the pin.
+- Gap closed the same day: Pshelly's test "pins -LabReleaseCommit to a full commit that the release folder check accepts" (Script.Tests, Test seam): default must be 40 lowercase hex digits and pass TestReleaseCommit with its 7-digit folder name. Mutants killed: SET-AT-RELEASE, 7-digit, uppercase, folder regex {8,40} (Pshelly); StartsWith clause removed (Contesta). A wrong but well-formed commit passes it by design; the default-string test guards the exact SHA.
+- CHANGELOG: every 1.0.0 row dated 2026-Dec-13. Contesta: 470/470 on 7 and 5.1 (also -NonInteractive), PSSA 0, **green and sound**.
+
+## 2026-12-10 (Contesta: D29, final run)
+
+- Agents: the consultant, Contesta.
+- 469/469 on 7.6.10 and 5.1, PSSA 0, **green and sound**. Killed: N25 current culture; N26, N27, N33 size limits `-gt` for `-ge`; N28, N29 "matches" logged before the comparison; N30 no "Checking" message after a download; N31 an existing ISO called "downloaded". Survived, not worth a test: N32 size lookup of an unresolved relative path.
+
+## 2026-12-10 (Commela: documentation for D26 to D29)
+
+- Agents: the consultant, Commela.
+- README: whose Downloads folder, ISOs that weren't checked, copying files into the lab folder. SECURITY.md: the saved-copy race, and "isolated" corrected. Comments and the `-CustomISOPaths` help reviewed. STATUS.md tidied. 469/469 on 7 and 5.1.
+
+## 2026-12-10 (Pshelly: hash check messages; Contesta's recheck of the D28 cut)
+
+- Agents: the consultant, Contesta, Pshelly.
+- **Contesta's recheck of the D28 cut:** 458/458 on 7.6.10 and 5.1, green and sound. 13 of 13 mutants killed: N1, N6, N7, N12, N14, N15 rerun, and N18 link check on another account's Downloads off; N19 absent or unreadable Downloads usable; N20 `-PathType Leaf` dropped from the ISO filter; N21 paths not moved to the desktop account's Downloads; N22 running-account check off; N23 `Test-Path` on Downloads before the link check; N24 the return after "weren't checked" dropped.
+- **Then (Pshelly):** a message before and after each ISO's hash check (D29). 469/469 on 7 and 5.1, PSSA 0; 11 new tests, all failing on the old code. Not audited.
+
+## 2026-12-10 (Pshelly: D28 cut down; Contesta's audit of it)
+
+- Agents: the consultant, PaulBlart, Contesta, Pshelly.
+- The link guard is now one check of another account's Downloads (D28), D26's race is re-accepted and closed, and the hand-filled lab folder commands no longer lock the operator out (KNOWLEDGE.md). 458/458 on 7 and 5.1, PSSA 0.
+- **Contesta's audit, before the cut:** 466/466 on 7 and 5.1, green and sound; one test wanted (N15).
+- Killed: N1 two-account check off; N2 only "Missing" counts; N3 folder accepted as ISO; N4 positional `Test-Path` on the ISO; N5 piped `Test-Path` on Downloads; N6 `DownloadsName` not set; N7 `CustomISOsUnchecked` not set; N10 "Not using" warning for absent ISOs; N11 `FindMissingISOs` result ignored; N12 profile lookup without its SID filter; N13 only linked Downloads refused; N14 `-CustomISOPaths` treated as not given; N17 linked ISO accepted. Invalid: N16.
+- Survived: N8 per-ISO guard on the own account (needs symbolic links); N9 `GetOwnerSid` without `-Confirm:$false` (one extra prompt at worst; left); N15 the guard applied to the own account.
+- **After the cut (Pshelly):** N15 is killed by the new own-junction test. Gone with the code: N2, N4, N8, N10, N17 (N17 is now the accepted behaviour). Adapted to the new code, run on 7 and killed: N3, N5, N11 (the filter's result ignored; the method is gone), N13, plus the guard off and the default paths not moved to the other account's folder. Still apply, not rerun: N1, N6, N7, N9, N12, N14.
+
+## 2026-12-10 (Pshelly: the desktop account's Downloads)
+
+- Agents: Pshelly.
+- The human's answers: moved-in ISOs' permissions accepted (D27), owners inside not checked (D12), default custom ISOs looked for in the desktop account's Downloads, links refused (D28). Also fixed: the desktop lookup was blind under `-WhatIf`.
+- 466/466 on 7 and 5.1, PSSA 0; 20 of those fail on the old code.
+
+## 2026-12-10 (handoff)
+
+- Agents: the consultant, PaulBlart, Pshelly, Contesta, Commela.
+- The human's answers built, audited and documented (entries below). PaulBlart also checked SECURITY.md. New questions are in the global STATUS.md.
+
+## 2026-12-10 (Commela's second documentation pass)
+
+- Agents: Commela.
+- README: both labs in the description, the lab-folder wall of text split into headings and lists, Linux ISOs, the 5.1 `-NonInteractive` test run, why both labs' ISOs are downloaded, ISO hand-over warnings, trademarks. Help: paragraphs in `-LabPath` and `-Member`. Comments: `SaveOperatorCopy` and the uncommented branches and loops. CHANGELOG: current Builds names. Stale references fixed here too.
+- Comments and prose only: the script's tokens match the previous version's. 446/446 on 7 and 5.1.
+
+## 2026-12-10 (Contesta checks the 22 new tests: green and sound)
+
+- Agents: Contesta.
+- 446/446 on 7.6.10 and 5.1, exit 0; PSSA 0. The Live tests were read, not run: `TestLabAcl` in place of `EnsureLabAcl` proves the same.
+- Killed, original edits: A1 A5 A6 A7 A11 A11b A16 A20b A33 A34 A35 A43 E9 P3 P4 P5 P7 P8 P11 P12b P12c. Also on 5.1: A1 A5 A7 A11 A11b A20b A34 A35 A43.
+- Killed, new: A1b A1c A1d A1e A1f A1g (trusted owners changed), A5b A5c A5d A5e (inheritance flags changed), A6x (ACL half of the post-check removed), A7b (its `-Force` dropped), A7c (empty check moved before the ACL check), A20e (GENERIC_WRITE mapped too low), P7b P7c (looser owner prefix). A6x A7b A7c also on 5.1.
+- Survived: none. The original A6 switched off the whole post-check, like A43 (`-And` and `-Or` have equal precedence); A6x is the true one. A33, once listed "survived, fine", is the same change as A6x and is now killed.
+
+## 2026-12-10 (Contesta's audit: green and sound)
+
+- Agents: the consultant, Contesta.
+- 424/424 on 7 and 5.1, PSSA 0, no must-fix.
+- Her findings (CONTESTA-2026-12-10.md, in git history) are all in: Pshelly added items 1-8 and E9, 446/446 on 7 and 5.1, each mutant killed.
+
+## 2026-12-10 (missing ISOs only warn; pins)
+
+- Agents: the consultant, Pshelly (two copies).
+- D24 (no lab switches: built, then removed when the human decided against them), D25 (warn only), the closing message, and both pins. 424/424 on 7 and 5.1.
+
+## 2026-12-10 (Linux ISOs)
+
+- Agents: the consultant, Pshelly.
+- Built the linux-isos plan's step 4 for this repo: `-LinuxISOs`, one list of four Builds folders, the `-Installation` warning. 419/419 on 7 and 5.1; 22 mutants, all killed: L1-L9 (hash checks, address fallback), B1-B8 (folder list and grants), I1-I3 (`-Installation`), R1-R2 (rerun command).
+
+## 2026-12-09 (Windows build folders renamed)
+
+- Agents: the consultant.
+- The human renamed `Builds/Client` and `Builds/Server` to `Builds/Windows Client` and `Builds/Windows Server`. A lab folder with only the old names is now refused as incomplete (unreleased, so no compatibility needed). 372/372 on 7 and 5.1 (run by the consultant).
+
+## 2026-12-08 (D22 built; round finished: green and sound)
+
+- Agents: consultant, Pshelly, Commela, Contesta
+- Pshelly built D22 and filled F1/F2/F4/F6; adapted the test doubles to RSAT ServerManager, newly installed on this host. Commela's docs pass (`-LabPath` help covers D22). 372/372 on four modes.
+- Contesta: green and sound. Killed: F1 (`:1618` FullControl inherit-only), F2 (`:1523` cap raised), F4 (`:1613` Modify on folder), D22 self cap Modify/none, no inherited cap, OWNER RIGHTS old check, operator check old, refusal branch removed, rerun text dropped, admin warning removed, NoPropagateInherit as InheritOnly, reparse walk removed, EA815 (`-ErrorAction Stop` dropped). Survived (low, optional): D6b/D6c (`TestGrant` NoPropagateInherit), SubIsBuild (`:1414`).
+
+## 2026-12-08 (Contesta audit 0x116, D22)
+
+- Agents: consultant, Contesta, PaulBlart, Pshelly
+- New menu Verified by the human. Contesta: 365/365, 0x116 mutants killed, F1-F7 gaps. PaulBlart rated F3 Low and found the operator can junction a Builds folder with 0x116; the human chose refuse (F3) and accepted the junction residual (D22).
+- Pshelly was writing F1/F2/F4/F6 tests and building D22 at handoff.
+
+## 2026-12-08 (D20 built, D21, real migration)
+
+- Agents: consultant, Pshelly, PaulBlart, Contesta
+- Pshelly built D20 (operator access) and D21 (PaulBlart's F1/F3/F5); PaulBlart reviewed both and the 0x116 Builds grant. Contesta: green and sound with gaps, filled. Real run: migration of an existing folder, Explorer access verified. 365/365.
+
+## 2026-12-07 (Explorer New menu rights)
+
+- Agents: Pshelly
+- `CreateRights` 0x6 → 0x116 (+ WriteAttributes, WriteExtendedAttributes) on Builds\Client and Builds\Server themselves; earlier layouts migrate as Changed, rerun Satisfied. Effective FILE_GENERIC_WRITE verified by an unelevated probe; Explorer's behaviour inferred (forum source), to be confirmed on the host. 3 new tests, all fail on the old script. PaulBlart to review.
+
+## 2026-12-07 (Contesta's audit gaps)
+
+- Agents: Pshelly
+- Tests only: a file planted at `-WinAdkPath` while the copy is prepared (in the `Set-Acl` mock) is not replaced, and only warns; kills the mutant `File.Move` → `File.Copy(..., $true)`.
+
+## 2026-12-07 (PaulBlart F1, F3, F5; D21)
+
+- Agents: Pshelly
+- `SaveOperatorCopy` copies and secures in temp, then moves; refuses reparse points on the path. Desktop account: only `%SystemRoot%\explorer.exe`, refuse on several accounts. Downloads: https-only manual redirects (`New-OZOLabHttpClient`).
+- New tests (F3 4+1, F1 3, F5 8 in `Download.Tests.ps1`, previous-operator-local-admin 1); 15 fail on the old script. 361/361 on 7, 5.1 and -NonInteractive. Not pushed.
+
+## 2026-12-07 (D20 built, worktree `operator-access`)
+
+- Agents: Pshelly
+- Built D20 in a worktree (the human was running the working copy): operator layout on new and migrated folders, `TestLabAcl` rewrite, mismatch/extra-ACE handling, download progress bar, EvaluationISOs wording. 24 new unit tests, 1 new Live test. Not merged or pushed.
+
+## 2026-12-07 (build test: missing Mount, operator access)
+
+- Agents: consultant, Pshelly, PaulBlart
+- Build test on `ZA-XPS-8940`: `-Customization` refused a plain Explorer copy on ownership, then (hand-filled folder) created Mount, downloaded both evaluation ISOs with matching hashes; a rerun was all Satisfied. The consultant added `.gitattributes` (CRLF).
+- The operator can't open the admin-only folder in unelevated Explorer. PaulBlart recommended "(b) plus staging"; the human answered items 2-8 (D20); item 1 open. Customize-ISOs then hit "Access is denied" on the release files, probably from the hand-fill `icacls /T` (KNOWLEDGE.md).
+- The build test failed at LabResources: the hand-filled `C:\ozo-lab` lacked `Mount`, because Git doesn't store empty folders. The human decided the script creates a missing `Mount` (D19); Pshelly added `NewLabMount` and split `EnsureLabAcl` into `TestLabAcl`, with four tests (313/313 on 7, 5.1 and -NonInteractive, exit 0; PSSA 0; the new tests fail on the old code).
+
+## 2026-12-05 (OZO Lab rework, phase 2 step 4: Contesta's audit)
+
+- Agents: consultant, Contesta, Pshelly, Commela
+- Contesta audited the suite and proved the 2026-12-05 regression tests with eight mutants. Pshelly guarded the HelpMessage test, added count > 0 guards, and loosened the help-text tests to key phrases (D17, the human's choice); the runner now warns about skipped tests.
+- Pshelly emptied `.EXTERNALMODULEDEPENDENCIES` with a test (D18, from global STATUS step 2). Commela added the `-NonInteractive` run to the README and the runner's help. Contesta's final official run: green and sound, 309/309 on 7, 5.1 and -NonInteractive.
+- The human chose a build test from the local `development` branches before any release, with `C:\ozo-lab` hand-filled from a local `git archive` of OZO-Lab (global OVERVIEW.md, "Build test before release").
+
+## 2026-12-05 (OZO Lab rework, phase 2 step 4)
+
+- Agents: consultant, Pshelly, Commela, Lawra, PaulBlart
+- PaulBlart confirmed D12 with changes (A, B, C, D, F); the human chose option 1 for B (refuse, never tighten). Pshelly built them, plus a final Catch in `Run()`, the download rename, the locked-ISO step and new URLs. PaulBlart re-checked: L2 closed; M-new became D15 (work in temp, copy out); R1 accepted (D16).
+- Commela wrote the README, CHANGELOG, help and comments; Lawra the licence and terms wording and SECURITY.md. 308/308 on 7, 5.1 and 7 -NonInteractive.
+- The consultant marked the onboarding plan superseded and renamed it to match the repo.
+
+## 2026-12-05 (OZO Lab rework, phase 2 step 3a and review fixes)
+
+- Agents: consultant, Pshelly, Dinny, Linny, PaulBlart
+- `-Member` with desktop-account detection (D7, designed with Dinny), Windows Server hosts (D10, after Linny found `Microsoft-Hyper-V-All` absent on Server), the `-NonInteractive` checks, version 1.0.0 (D11).
+- PaulBlart's review fixes: owner-anchored lab folder (D12), pinned release commit (D13), hashing existing ISOs, account-type limits (D14), a risk sentence in the prompt. 291/291.
+
+## 2026-12-05 (OZO Lab rework, phase 2 step 1)
+
+- Agents: consultant, Pshelly, PaulBlart, Linny
+- Pshelly built `ozo-lab-implement-prerequisites.ps1` (merged modes, restart flow, M1 ADK check, L1-L4, L5 warning and removal command) with a Pester suite: 201/201 on 7.6.10 and 5.1; PSSA 0. Tests caught two bugs (`$PSBoundParameters.Contains()`, `Start-Process -Confirm` on 5.1).
+- The human closed L5 (D7) and chose version 2.0.0 (D9); OZO 1.8.0 is published. Open: the account-parameter idea for standard users (Dinny).
+
+## 2026-12-05 (repo created; phase 1 reviews)
+
+- Agents: consultant, Pshelly, Linny, Dinny, Commela, Lawra, Contesta
+- The human decided to merge both prerequisites scripts here (D2-D5). Repo created and seeded from the customization repo; `main` and `development` published.
+- Read-only phase 1 reviews; findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`. Notable: re-run trap, partial-download acceptance, ADK wait with no timeout, host IP not re-applied on re-run, and the unverified `RestartRequired` hypothesis.
+- Phase 2 waits on the human's answers to STATUS.md's open questions.
+
+## 2026-12-04
+
+- Agents: consultant, Pshelly
+- Onboarded the repo: read the README, CHANGELOG and script; ran a PSScriptAnalyzer and parser baseline (clean apart from trailing whitespace).
+- Created `agents-documentation/` and the onboarding plan; recorded early findings (unbounded ADK wait, re-run trap, no download integrity checks, Hyper-V state check, swapped error messages) in KNOWLEDGE.md.
+- No code or project docs changed. No test suite exists (critical).
