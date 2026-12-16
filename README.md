@@ -271,6 +271,8 @@ The script can't tell a domain or Microsoft Entra ID group from a user, so don't
 ## The lab folder and downloads
 The customization mode extracts the OZO Lab release to `C:\ozo-lab` (or `-LabPath`) and creates that folder so that only administrators can change it, with one exception for the *operator*: the account added to the Hyper-V Administrators group, who customizes the lab. The ISO customization reads its files from there and mounts Windows images in it, which is why it must be protected.
 
+If `-LabPath` doesn't exist yet, the script also creates any missing folders above it, for administrators only, as before. A standard operator can't browse those folders in File Explorer, but can open the lab folder by typing its full path. Before it downloads anything, the script refuses a `-LabPath` with a junction, symbolic link or mounted folder anywhere above it, and names the link, because such a link could lead anywhere on the computer; choose a path on a drive letter with no links, such as `C:\ozo-lab`.
+
 ### Who can use the folder
 |Folder|Operator|
 |------|--------|

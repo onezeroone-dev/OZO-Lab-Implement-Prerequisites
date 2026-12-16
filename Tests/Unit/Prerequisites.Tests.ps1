@@ -914,7 +914,7 @@ Describe "ozo-lab-implement-prerequisites" {
             Mock -CommandName Get-OZOReparsePoint -MockWith { throw "Injected access denied" }
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
-            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create '*': unable to check the folders above it for junctions, symbolic links and mounted folders (Injected access denied).*"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*': unable to check the folders above it for junctions, symbolic links and mounted folders (Injected access denied).*"
             Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
             Test-Path -LiteralPath $script:LabPath | Should -BeFalse
         }

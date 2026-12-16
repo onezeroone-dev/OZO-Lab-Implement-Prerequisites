@@ -917,7 +917,7 @@ Class OZOLabPrerequisites {
     }
     # METHODS: TestAdkInstaller method
     Hidden [String] TestAdkInstaller([String]$Path) {
-        # Check the signature: it must be Valid (the signature and its chain are trusted), signed by Microsoft Corporation (CN and O, read from the certificate's encoded names) and issued by a Microsoft Corporation certificate authority
+        # Check the signature; it must be Valid (the signature and its chain are trusted), signed by Microsoft Corporation (CN and O, read from the certificate's encoded names) and issued by a Microsoft Corporation certificate authority
         $Check = Test-OZOMicrosoftSignature -Path $Path -ErrorAction Stop
         # Determine if the signature isn't acceptable
         If ([Boolean]$Check.Valid -eq $false) {
@@ -1979,8 +1979,9 @@ Class OZOLabPrerequisites {
     }
     # METHODS: TestPendingRestart method
     Hidden [Boolean] TestPendingRestart() {
-        # Try to ask Windows whether a restart is pending; only the Component Based Servicing and Windows Update signals count, as in earlier versions, so a pending computer rename doesn't
+        # Try to ask Windows if a restart is pending; only the Component Based Servicing and Windows Update signals count, as in earlier versions, so a pending computer rename doesn't
         Try {
+            # Return true if either signal reports a pending restart
             return (@((Get-OZOPendingReboot -ErrorAction Stop).Signals | Where-Object { @("Component Based Servicing","Windows Update") -contains $_ }).Count -gt 0)
         } Catch {
             # Failure; count it as no restart, because this check only warns or chooses advice
@@ -2109,10 +2110,11 @@ Class OZOLabPrerequisites {
     Hidden [String] TestLabParentLinks([String]$LabPath) {
         # Try to check the nearest existing folder above the lab folder, and each folder above that, for junctions, symbolic links and mounted folders
         Try {
-            # Set the full path; .NET resolves a relative path against the process's folder, not PowerShell's
+            # Set the parent of the lab folder's full path; .NET resolves a relative path against the process's folder, not PowerShell's
             [String] $Parent = Split-Path -Path $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath) -Parent
             # Iterate up to the nearest folder that exists; the staging folder is created with any missing parents
             While ([String]::IsNullOrEmpty($Parent) -eq $false -And (Test-Path -LiteralPath $Parent -PathType Container) -eq $false) {
+                # Folder doesn't exist; move up to its parent
                 $Parent = Split-Path -Path $Parent -Parent
             }
             # Determine if no folder above the lab folder exists, such as a drive that isn't there; New-OZODirectoryWithSecurity reports that when it creates the folder
@@ -2130,8 +2132,8 @@ Class OZOLabPrerequisites {
             # Success; return no refusal
             return ""
         } Catch {
-            # Failure; refuse, because the script never creates the lab folder where it can't check for links
-            return ("Refusing to create '" + $LabPath + "': unable to check the folders above it for junctions, symbolic links and mounted folders (" + $_.Exception.Message + "). Choose another -LabPath, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
+            # Failure; return a refusal, because the script never creates the lab folder where it can't check for links
+            return ("Refusing to create the lab folder '" + $LabPath + "': unable to check the folders above it for junctions, symbolic links and mounted folders (" + $_.Exception.Message + "). Choose another -LabPath, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
         }
     }
     # METHODS: TestLinkRefusal static method
@@ -2151,7 +2153,7 @@ Class OZOLabPrerequisites {
     # METHODS: GetLinkRefusalMessage static method
     static [String] GetLinkRefusalMessage([String]$LabPath,[String]$Reason) {
         # Return the refusal; the folder can't be fixed by running again, only by choosing a path without the link
-        return ("Refusing to create the lab folder '" + $LabPath + "' through a link: " + $Reason.TrimEnd(".") + ". The script never creates the lab folder through a junction, symbolic link or mounted folder, because it could lead anywhere on the computer. Choose a -LabPath on a drive letter with no links, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
+        return ("Refusing to create the lab folder '" + $LabPath + "' through a link: " + $Reason.TrimEnd(".") + ". The script never creates the lab folder through a junction, symbolic link or mounted folder, because such a link could lead anywhere on the computer. Choose a -LabPath on a drive letter with no links, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
     }
     # METHODS: GetHashMessage static method
     static [String] GetHashMessage([String]$What,[Int64]$Length) {

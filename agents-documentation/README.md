@@ -35,10 +35,10 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05); missing Mount, D19 (2026-12-07); operator access, Linux ISOs, missing-ISO warnings and tests (to 2026-12-10); release pin test (2026-12-13)
-- PaulBlart: security review (M1 ADK check, L1-L5); D12 confirmation and re-check, M-new, R1 (2026-12-05); operator access design, D20 (2026-12-07); D26 race, permissions of moved files (2026-12-10)
+- Pshelly: PowerShell expert; onboarding plan; code review and merge design; merged script and Pester suite (2026-12-05); missing Mount, D19 (2026-12-07); operator access, Linux ISOs, missing-ISO warnings and tests (to 2026-12-10); release pin test (2026-12-13); 1.0.1 switch to the shared OZO and OZOFiles functions, D31, and the link check above -LabPath (2026-12-16)
+- PaulBlart: security review (M1 ADK check, L1-L5); D12 confirmation and re-check, M-new, R1 (2026-12-05); operator access design, D20 (2026-12-07); D26 race, permissions of moved files (2026-12-10); 1.0.1 security review, L1 link above -LabPath (2026-12-16)
 - Linny: Hyper-V host networking and address-plan review (2026-12-05)
 - Dinny: operator-experience review of the prerequisites flow; -Member design (2026-12-05)
-- Commela: documentation and comment review; README, CHANGELOG, help and comments for 1.0.0 (2026-12-05); second pass, after the rework (2026-12-10)
+- Commela: documentation and comment review; README, CHANGELOG, help and comments for 1.0.0 (2026-12-05); second pass, after the rework (2026-12-10); 1.0.1 CHANGELOG, README and message review (2026-12-16)
 - Contesta: test audit and independent runs; suite audit with mutation proofs, green and sound (2026-12-05, 2026-12-10, 2026-12-13 twice at release)
 - Lawra: licensing, Microsoft media and ADK terms review; licence and terms wording, SECURITY.md (2026-12-05)
