@@ -2,6 +2,14 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-16 (Contesta: official audit of 1.0.1, green and sound, one missing test)
+
+- Agents: Contesta. Scope: 22331d5, d3db8e1, 7496361 (HEAD 7496361); focus on the parent-junction test, the L4 guard (`Prerequisites.Tests.ps1:1728`) and RQ4's skip. Code and tests not edited.
+- Official run, unelevated, sibling OZO 1.10.0 and OZOFiles 1.3.0 `development`: **491/491 on 7.6.11 and 5.1.26100.10248, each also `-NonInteractive`** (Pester 6.2.0), exit 0, none skipped; PSSA 1.25.0: 0.
+- Mutants (in place, restored by byte copy, `git diff` empty; on 7), **9 of 10 killed**: M1 no ancestor link found (3 L1 tests); M2 M1 plus a link-following create, modelling 1.0.0 (kills the parent-junction test `:876`, so it does fail on link-following code); M4 `TestLinkRefusal` always false (2); M5 failed link check fails open (1); M6 no walk up missing parents (1); M7 ISOs into `\Downloads\` (30, L4 among them); M7b temp folder under `%TEMP%\Downloads` (L4's path filter alone: 2 calls); M8 `#Requires` OZO 1.9.1 (RQ4 x2, Script.Tests); M9 OZOFiles 1.2.0 (RQ4 x2). **Survived: M3**, `TestLinkRefusal` pattern without `(,|$)`.
+- Missing (Pshelly): the real refusal's ID is `OZOFilesParentIsLink,New-OZODirectoryWithSecurity` (probe on 7 and 5.1), but the two catch tests (`:921`, `:932`) throw a bare `OZOFilesParentIsLink`, so the comma form is untested. Add a test that passes a real refusal's ErrorRecord (TestDrive junction, real `New-OZODirectoryWithSecurity -ErrorAction Stop`) through the catch or to `TestLinkRefusal`.
+- Fragile (Pshelly): RQ4 skips (`Requires.Tests.ps1:159-160`) when the child finds OZO 1.10.0 / OZOFiles 1.3.0 anywhere it searches, so it'll likely skip on this host once they're installed from the Gallery (warning only, exit 0). And `Get-QualifyingCopy` (`:99`) counts every non-blank output line, so a probe that errors skips instead of failing; print a marker and check the probe's exit code. Note: `Script.Tests.ps1:137` loops without its own count (`:127` guards it).
+
 ## 2026-12-16 (PaulBlart's 1.0.1 review: L1 and I1 fixed)
 
 - Agents: the consultant, PaulBlart (review e2170d0), Pshelly.

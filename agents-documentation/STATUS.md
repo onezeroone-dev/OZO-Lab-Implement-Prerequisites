@@ -4,9 +4,10 @@ Last handoff: 2026-12-16
 
 **Where it stands:** 1.0.1 on `development` (consolidation plan 1, Phase 2,
 D31): the script uses the OZO 1.10.0 and OZOFiles 1.3.0 functions instead of
-its own copies. **485/485 on 7.6.11 and 5.1 (also `-NonInteractive`), PSSA 0**
-(Pshelly, 2026-12-16; not yet audited by Contesta). 1.0.0 is released
-(v1.0.0). The Live set has never run.
+its own copies. **Contesta's audit (2026-12-16, HEAD 7496361): green and
+sound, 491/491 on 7.6.11 and 5.1 (also `-NonInteractive`), PSSA 0; 9 of 10
+mutants killed**, one missing test and one fragile skip (LOG.md). 1.0.0 is
+released (v1.0.0). The Live set has never run.
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
@@ -21,9 +22,11 @@ PowerShell Gallery: `#Requires` refuses older modules.
 
 ## Next steps
 
-1. **Contesta** audits the 1.0.1 suite; **Commela** reviews the README and
-   CHANGELOG changes and adds PaulBlart's README line for `-CreateParents`
-   (Q3).
+1. **Pshelly**, from Contesta's audit (LOG.md): a test that sends a real
+   `New-OZODirectoryWithSecurity` link refusal (ID
+   `OZOFilesParentIsLink,New-OZODirectoryWithSecurity`) through the release
+   or `Mount` catch (mutant M3 survived); make RQ4's probe fail rather than
+   skip when it errors. Then Contesta reruns.
 2. After OZO 1.10.0 and OZOFiles 1.3.0 are published: merge-release 1.0.1,
    then the human signs and publishes (OZO-Publish-PowerShell, `-Name
    OZO-Lab-Implement-Prerequisites`; update its JSON to 1.0.1).
