@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-16 (PaulBlart's 1.0.1 review: L1 and I1 fixed)
+
+- Agents: the consultant, PaulBlart (review e2170d0), Pshelly.
+- L1: before downloading, `TestLabParentLinks` checks the nearest existing folder above `-LabPath` and its ancestors with `Get-OZOReparsePoint -Ancestors`; a link fails LabResources with a message naming it and suggesting a drive-letter path, and a failed check refuses too. Both catches (release, existing-folder `Mount`) recognise `OZOFilesParentIsLink` / `OZOFilesDirectoryLinked` and give the same advice instead of "internet connection" or "remove the lab folder".
+- I1: CHANGELOG line on the desktop account reworded (an unreadable File Explorer owner makes the account unknown).
+- 5 new tests fail on 22331d5 and pass now; the full suite was run on 7 and 5.1 (also `-NonInteractive`) with PSSA (results in the commit). PaulBlart's answers: Q1-Q4 need no change.
+
 ## 2026-12-16 (consolidation Phase 2: 1.0.1 on the shared modules)
 
 - Agents: the consultant, Pshelly.

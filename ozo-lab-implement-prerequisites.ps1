@@ -1017,9 +1017,23 @@ Class OZOLabPrerequisites {
                 }
                 # Success
             } Catch {
-                # Failure; record it
-                $this.AddResult($Step,"Failed",("Unable to update '" + $LabPath + "' (" + $_.Exception.Message + "). Run this script again; if the error repeats, remove '" + $LabPath + "' after saving any files you changed in Builds."))
+                # Determine if New-OZODirectoryWithSecurity refused to create Mount because a folder above it is a link
+                If ([OZOLabPrerequisites]::TestLinkRefusal($_) -eq $true) {
+                    # Link refused; record it with the advice for a link, because removing the lab folder wouldn't help
+                    $this.AddResult($Step,"Failed",[OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,$_.Exception.Message))
+                } Else {
+                    # Any other failure; record it
+                    $this.AddResult($Step,"Failed",("Unable to update '" + $LabPath + "' (" + $_.Exception.Message + "). Run this script again; if the error repeats, remove '" + $LabPath + "' after saving any files you changed in Builds."))
+                }
             }
+            return
+        }
+        # Check the folders above the new lab folder for links before downloading, so a refusal comes first and with the right advice; New-OZODirectoryWithSecurity checks again when it creates the folder, in case a link appears in between
+        [String] $LinkRefusal = $this.TestLabParentLinks($LabPath)
+        # Determine if the folders above the lab folder hold a link, or can't be checked
+        If ([String]::IsNullOrEmpty($LinkRefusal) -eq $false) {
+            # A link or an unreadable folder is in the way; record the failure and return
+            $this.AddResult($Step,"Failed",$LinkRefusal)
             return
         }
         # Determine if ShouldProcess confirms downloading the release
@@ -1105,8 +1119,14 @@ Class OZOLabPrerequisites {
                 $this.SaveOperatorCopy($ZipPath,[String]$this.Settings.LabZipPath,"OZO Lab release archive")
                 # Success
             } Catch {
-                # Failure; record it
-                $this.AddResult($Step,"Failed",("Unable to download or extract the OZO Lab release (" + $_.Exception.Message + "). Check your internet connection and run this script again."))
+                # Determine if New-OZODirectoryWithSecurity refused a link that appeared above the lab folder after the check before the download
+                If ([OZOLabPrerequisites]::TestLinkRefusal($_) -eq $true) {
+                    # Link refused; record it with the advice for a link
+                    $this.AddResult($Step,"Failed",[OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,$_.Exception.Message))
+                } Else {
+                    # Any other failure; record it
+                    $this.AddResult($Step,"Failed",("Unable to download or extract the OZO Lab release (" + $_.Exception.Message + "). Check your internet connection and run this script again."))
+                }
             } Finally {
                 # Determine if the staging folder is left over; it is this run's, so it is safe to remove
                 If ($StagingCreated -eq $true -And (Test-Path -LiteralPath $Staging) -eq $true) {
@@ -2084,6 +2104,54 @@ Class OZOLabPrerequisites {
         }
         # Every step is satisfied, changed, declined or skipped; return 0
         return 0
+    }
+    # METHODS: TestLabParentLinks method
+    Hidden [String] TestLabParentLinks([String]$LabPath) {
+        # Try to check the nearest existing folder above the lab folder, and each folder above that, for junctions, symbolic links and mounted folders
+        Try {
+            # Set the full path; .NET resolves a relative path against the process's folder, not PowerShell's
+            [String] $Parent = Split-Path -Path $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath) -Parent
+            # Iterate up to the nearest folder that exists; the staging folder is created with any missing parents
+            While ([String]::IsNullOrEmpty($Parent) -eq $false -And (Test-Path -LiteralPath $Parent -PathType Container) -eq $false) {
+                $Parent = Split-Path -Path $Parent -Parent
+            }
+            # Determine if no folder above the lab folder exists, such as a drive that isn't there; New-OZODirectoryWithSecurity reports that when it creates the folder
+            If ([String]::IsNullOrEmpty($Parent) -eq $true) {
+                # Nothing to check; return no refusal
+                return ""
+            }
+            # Get the first link at that folder or above it
+            [String[]] $Links = @(Get-OZOReparsePoint -LiteralPath $Parent -Ancestors -ErrorAction Stop | Select-Object -First 1)
+            # Determine if there is a link
+            If ($Links.Count -gt 0) {
+                # Link found; return the refusal naming it
+                return [OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,("'" + $Links[0] + "' is a junction, symbolic link or mounted folder"))
+            }
+            # Success; return no refusal
+            return ""
+        } Catch {
+            # Failure; refuse, because the script never creates the lab folder where it can't check for links
+            return ("Refusing to create '" + $LabPath + "': unable to check the folders above it for junctions, symbolic links and mounted folders (" + $_.Exception.Message + "). Choose another -LabPath, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
+        }
+    }
+    # METHODS: TestLinkRefusal static method
+    static [Boolean] TestLinkRefusal([System.Management.Automation.ErrorRecord]$ErrorRecord) {
+        # Set the error IDs with which New-OZODirectoryWithSecurity refuses a link above, or in place of, a folder it creates
+        [String] $Pattern = '^OZOFiles(ParentIsLink|DirectoryLinked)(,|$)'
+        # Determine if the error record itself carries one of them
+        If ([String]$ErrorRecord.FullyQualifiedErrorId -match $Pattern) { return $true }
+        # Iterate over the exception and its inner exceptions; an error thrown through a class method can be wrapped
+        For ($Exception = $ErrorRecord.Exception; $null -ne $Exception; $Exception = $Exception.InnerException) {
+            # Determine if this exception carries an error record with one of the IDs
+            If ($Exception -is [System.Management.Automation.IContainsErrorRecord] -And [String]$Exception.ErrorRecord.FullyQualifiedErrorId -match $Pattern) { return $true }
+        }
+        # Neither carries one; return false
+        return $false
+    }
+    # METHODS: GetLinkRefusalMessage static method
+    static [String] GetLinkRefusalMessage([String]$LabPath,[String]$Reason) {
+        # Return the refusal; the folder can't be fixed by running again, only by choosing a path without the link
+        return ("Refusing to create the lab folder '" + $LabPath + "' through a link: " + $Reason.TrimEnd(".") + ". The script never creates the lab folder through a junction, symbolic link or mounted folder, because it could lead anywhere on the computer. Choose a -LabPath on a drive letter with no links, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
     }
     # METHODS: GetHashMessage static method
     static [String] GetHashMessage([String]$What,[Int64]$Length) {

@@ -71,7 +71,15 @@ They're in git history if needed.
   `New-OZODirectoryWithSecurity` + `New-OZOAdminOnlyDirectorySecurity` and
   `Test-OZOAdminOnlyAcl`; the ADK signer through `Test-OZOMicrosoftSignature`
   (the product-name check stays local); the pending-restart warning through
-  `Get-OZOPendingReboot`, filtered to the CBS and Windows Update signals.
+  `Get-OZOPendingReboot`, filtered to the CBS and Windows Update signals;
+  the check for links above a new `-LabPath`, before the download, through
+  `Get-OZOReparsePoint -Ancestors` (`TestLabParentLinks`, PaulBlart L1).
+  To make `New-OZODirectoryWithSecurity` fail for one path in a test, mock
+  it without a filter and pass every other path to the real function,
+  captured first with `Get-Command -Module OZOFiles`: a filtered mock has
+  no fallthrough, `$PSBoundParameters` is empty in a mock body, and
+  `OZOFiles\New-OZODirectoryWithSecurity` reaches the mock again (call
+  depth overflow).
 - **Unit tests and the modules:** the suite loads the development OZO and
   OZOFiles from the sibling clones (`Tests\Support\OZOTestModules.ps1`;
   stops if missing or too old) and never the Gallery. Commands called

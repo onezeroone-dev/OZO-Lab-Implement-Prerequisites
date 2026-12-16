@@ -888,6 +888,71 @@ Describe "ozo-lab-implement-prerequisites" {
                 [System.IO.Directory]::Delete($Link)
             }
         }
+        It "security: refuses a junction above -LabPath <Where> before downloading, naming the link and suggesting a drive letter (PaulBlart L1)" -ForEach @(
+            @{ Where = "as its parent"; Child = "ozo-lab" }
+            @{ Where = "above missing parent folders"; Child = "new\labs\ozo-lab" }
+        ) {
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "linked"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                $script:Parameters.LabPath = Join-Path -Path $Link -ChildPath $Child
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+                (Get-Step $Run "LabResources").Message | Should -BeLike ("Refusing to create the lab folder '" + $script:Parameters.LabPath + "' through a link: '" + $Link + "' is a junction, symbolic link or mounted folder. *Choose a -LabPath on a drive letter with no links*")
+                (Get-Step $Run "LabResources").Message | Should -Not -Match "internet connection"
+                Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+                Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $OutFile -like "*ozo-lab.zip" }
+                @(Get-ChildItem -LiteralPath $Target -Force).Count | Should -Be 0
+                $Run.ExitCode | Should -Be 1
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+        }
+        It "refuses -LabPath before downloading when the folders above it can't be checked for links (PaulBlart L1)" {
+            Mock -CommandName Get-OZOReparsePoint -MockWith { throw "Injected access denied" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create '*': unable to check the folders above it for junctions, symbolic links and mounted folders (Injected access denied).*"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+        }
+        It "gives the link advice, not the internet advice, when a link appears above the staging folder during the download (PaulBlart L1)" {
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -notlike "*.partial") { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw (New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.UnauthorizedAccessException -ArgumentList "'C:\injected' became a junction, symbolic link or other reparse point while 'x' was being created."), "OZOFilesDirectoryLinked", ([System.Management.Automation.ErrorCategory]::SecurityError), "x") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*' through a link: 'C:\injected' became a junction*Choose a -LabPath on a drive letter with no links*"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -like "*.partial" }
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "internet connection"
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+        }
+        It "gives the link advice, not 'remove the lab folder', when creating Mount in an existing lab folder is refused for a link (PaulBlart L1)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw (New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.UnauthorizedAccessException -ArgumentList "'C:\injected' is a junction, symbolic link or other reparse point, so 'x' isn't created under it."), "OZOFilesParentIsLink", ([System.Management.Automation.ErrorCategory]::SecurityError), "x") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*' through a link: 'C:\injected' is a junction*Choose a -LabPath on a drive letter with no links*"
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "after saving any files you changed"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
+        }
+        It "keeps the old advice for any other failure to create Mount in an existing lab folder" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw "Injected disk failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Message | Should -Match "Unable to update '.*' \(Injected disk failure\)\. Run this script again; if the error repeats, remove"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
+        }
         It "makes Administrators the owner of every item it copied, before moving the release into place (PaulBlart L2)" {
             $null = Invoke-Run -Parameters $script:Parameters
             Should -Invoke -CommandName Set-Acl -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial\Builds\Windows Client\OZO AD Lab") -and $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" } -Times 1 -Exactly

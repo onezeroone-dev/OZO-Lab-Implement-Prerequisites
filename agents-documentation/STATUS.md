@@ -21,8 +21,9 @@ PowerShell Gallery: `#Requires` refuses older modules.
 
 ## Next steps
 
-1. **Contesta** audits the 1.0.1 suite; **PaulBlart** answers the open
-   questions below; **Commela** reviews the README and CHANGELOG changes.
+1. **Contesta** audits the 1.0.1 suite; **Commela** reviews the README and
+   CHANGELOG changes and adds PaulBlart's README line for `-CreateParents`
+   (Q3).
 2. After OZO 1.10.0 and OZOFiles 1.3.0 are published: merge-release 1.0.1,
    then the human signs and publishes (OZO-Publish-PowerShell, `-Name
    OZO-Lab-Implement-Prerequisites`; update its JSON to 1.0.1).
@@ -47,8 +48,5 @@ PowerShell Gallery: `#Requires` refuses older modules.
 
 ## Open questions
 
-- **PaulBlart / the human:** a linked or uncheckable *Downloads* folder stays
-  a warning with the step Satisfied (D31); should it fail the step instead?
-- **PaulBlart:** confirm the new refusals (issuer named in the signer
-  message; an unreadable signature is a refusal) and that admin-only parents
-  created by `-CreateParents` for a new `-LabPath` are acceptable.
+None. PaulBlart's 1.0.1 review (e2170d0) answered the four questions with no
+change needed; L1 and I1 are fixed (LOG.md).
