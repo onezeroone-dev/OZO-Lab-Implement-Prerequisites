@@ -934,11 +934,28 @@ Describe "ozo-lab-implement-prerequisites" {
             $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
             Remove-Item -LiteralPath $Mount
             # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
-            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
-            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw (New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.UnauthorizedAccessException -ArgumentList "'C:\injected' is a junction, symbolic link or other reparse point, so 'x' isn't created under it."), "OZOFilesParentIsLink", ([System.Management.Automation.ErrorCategory]::SecurityError), "x") }
-            $Run = Invoke-Run -Parameters $script:Parameters
+            $OZOTestRealNewDirectory = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            # The variables have unusual names because the mock body finds variables by name through the script under test too, which has its own $Refusal
+            # Get a real refusal from OZOFiles, by creating a folder under a junction on the TestDrive, so the error ID has the form the module really uses ("OZOFilesParentIsLink,New-OZODirectoryWithSecurity"), not a bare ID
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "linked"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                Try {
+                    $null = & $OZOTestRealNewDirectory -LiteralPath (Join-Path -Path $Link -ChildPath "Mount") -Security (New-OZOAdminOnlyDirectorySecurity) -Confirm:$false -ErrorAction Stop
+                    throw "New-OZODirectoryWithSecurity didn't refuse the junction"
+                } Catch {
+                    $OZOTestMountRefusal = $_
+                }
+                $OZOTestMountRefusal.FullyQualifiedErrorId | Should -BeExactly "OZOFilesParentIsLink,New-OZODirectoryWithSecurity"
+                Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $OZOTestRealNewDirectory -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw $OZOTestMountRefusal }
+                $Run = Invoke-Run -Parameters $script:Parameters
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
             (Get-Step $Run "LabResources").Status | Should -Be "Failed"
-            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*' through a link: 'C:\injected' is a junction*Choose a -LabPath on a drive letter with no links*"
+            (Get-Step $Run "LabResources").Message | Should -BeLike ("Refusing to create the lab folder '*' through a link: '" + $Link + "' is a junction*Choose a -LabPath on a drive letter with no links*")
             (Get-Step $Run "LabResources").Message | Should -Not -Match "after saving any files you changed"
             Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
         }
@@ -2361,6 +2378,34 @@ Describe "OZOLabPrerequisites static methods" {
             @{ Statuses = @("Failed"); Expected = 1 }
         ) {
             $script:Class::GetExitCode(@($Statuses | ForEach-Object { [PSCustomObject]@{ Status = $_ } })) | Should -Be $Expected
+        }
+    }
+    Describe "TestLinkRefusal (PaulBlart L1)" {
+        It "recognises OZOFiles' real refusal, also when wrapped, and nothing that only starts like it" {
+            $Target = Join-Path -Path $TestDrive -ChildPath ("elsewhere-" + [Guid]::NewGuid().Guid)
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path $TestDrive -ChildPath ("linked-" + [Guid]::NewGuid().Guid)
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                Try {
+                    $null = New-OZODirectoryWithSecurity -LiteralPath (Join-Path -Path $Link -ChildPath "new") -Security (New-OZOAdminOnlyDirectorySecurity) -Confirm:$false -ErrorAction Stop
+                    throw "New-OZODirectoryWithSecurity didn't refuse the junction"
+                } Catch {
+                    $Refusal = $_
+                }
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+            $Refusal.FullyQualifiedErrorId | Should -BeExactly "OZOFilesParentIsLink,New-OZODirectoryWithSecurity"
+            $script:Class::TestLinkRefusal($Refusal) | Should -BeTrue
+            # Wrapped, as an error thrown through a class method can be
+            $Wrapped = New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.Management.Automation.RuntimeException -ArgumentList "wrapped", $Refusal.Exception, $Refusal), "MethodException", ([System.Management.Automation.ErrorCategory]::NotSpecified), $null
+            $script:Class::TestLinkRefusal($Wrapped) | Should -BeTrue
+            # IDs that only start like the module's are not link refusals
+            ForEach ($Id in @("OZOFilesParentIsLinkage,New-OZODirectoryWithSecurity", "OZOFilesDirectoryLinkedX", "SomethingElse")) {
+                $Other = New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.IO.IOException -ArgumentList "other"), $Id, ([System.Management.Automation.ErrorCategory]::NotSpecified), $null
+                $script:Class::TestLinkRefusal($Other) | Should -BeFalse -Because $Id
+            }
         }
     }
     Describe "GetHashMessage" {

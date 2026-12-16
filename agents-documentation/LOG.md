@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-16 (Pshelly: Contesta's two findings)
+
+- Agents: Pshelly. Tests only; script unchanged.
+- M3 gap: the `Mount` link test now rethrows a real OZOFiles refusal (TestDrive junction, real `New-OZODirectoryWithSecurity -ErrorAction Stop`; the test pins its ID `OZOFilesParentIsLink,New-OZODirectoryWithSecurity`), and a new static test passes real, wrapped and near-miss records to `TestLinkRefusal`. M3 (pattern without `(,|$)`) is killed by both. Pitfall found: a mock body finds variables by name through the script under test too, so the test's `$Refusal` lost to the script's own `$Refusal` (an empty string); the test variables now have unique names.
+- RQ4: `Get-QualifyingCopy`'s probe prints a marker before each folder, only marked lines count, and a nonzero probe exit fails the test instead of skipping it. Same fix in Create-VMs and Customize-ISOs.
+
 ## 2026-12-16 (Contesta: official audit of 1.0.1, green and sound, one missing test)
 
 - Agents: Contesta. Scope: 22331d5, d3db8e1, 7496361 (HEAD 7496361); focus on the parent-junction test, the L4 guard (`Prerequisites.Tests.ps1:1728`) and RQ4's skip. Code and tests not edited.

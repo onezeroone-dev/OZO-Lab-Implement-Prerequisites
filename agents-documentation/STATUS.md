@@ -52,4 +52,5 @@ PowerShell Gallery: `#Requires` refuses older modules.
 ## Open questions
 
 None. PaulBlart's 1.0.1 review (e2170d0) answered the four questions with no
-change needed; L1 and I1 are fixed (LOG.md).
+change needed; L1 and I1 are fixed (LOG.md). Contesta's two audit findings
+(M3 test, RQ4 probe) are fixed (LOG.md, 2026-12-16).
