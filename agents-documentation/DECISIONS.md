@@ -205,3 +205,14 @@ supersedes the old one, and note that in the old entry.
 - **Kept:** the refusal of a non-hex value such as `SET-AT-RELEASE` (D13), and its regression test; it still guards a hand-passed placeholder.
 - **Added (the human: "fixing now is almost always better than waiting"):** a unit test that the default is 40 lowercase hex digits and passes `TestReleaseCommit` for GitHub's `onezeroone-dev-OZO-Lab-<7 digits>` folder. A wrong but well-formed commit passes it by design; the exact-string default test guards which commit.
 - **Revisit:** at the next OZO-Lab release; or if GitHub changes how it names zipball folders.
+
+## D31: The shared OZO and OZOFiles functions replace the local copies (1.0.1, 2026-12-16)
+
+- **Decision (consolidation plan 1, Phase 2; brief from the consultant, done by Pshelly):** 1.0.1 requires OZO 1.10.0 and OZOFiles 1.3.0 and drops its own downloader (`Copy-OZOLabStream`, `New-OZOLabHttpClient`, `Save-OZOLabDownload`) and the class methods `TestSidFormat`, `GetDesktopSids`, `GetAccountName`, `GetProfilePath`, `NewAdminOnlySecurity`, `TestAdminOnlyAcl`, `NewDirectoryWithSecurity` and `TestPendingRestartKey`. The models were OZO-Lab-Create-VMs 4eae774 and OZO-Lab-Customize-ISOs dd65a12.
+- **Also adopted, though not in the brief's list:** `Resolve-OZOAccountName`, as both sibling scripts did; and `Get-OZOPendingReboot`, filtered to the "Component Based Servicing" and "Windows Update" signals so a pending computer rename still doesn't warn, inside a `Try` so a failed check still counts as none.
+- **Kept local:** the ADK product-name check; `NewSecureDirectory` as a wrapper that adds the owner and empty-folder checks; the lab layout, ownership and operator-access code; `SaveOperatorCopy`; the account and group helpers.
+- **Rule L4 (batch B review):** already met. The script downloads only into its admin-only temporary folder, made with `New-OZODirectoryWithSecurity`, or the lab's `ISO` folder, never into a *Downloads* folder; a unit test now says so.
+- **A linked or uncheckable *Downloads* folder stays a warning** with the step Satisfied, as in 1.0.0: the script only checks whether the custom ISOs are there, never reads them, and refuses to look inside; the warning now names the folder. Open for PaulBlart and the human.
+- **The staging folder is created with `-CreateParents`**, so a `-LabPath` whose parent folders don't exist still works; those parents are created admin-only. The temporary folder and `Mount` need their parent to exist.
+- **Behaviour changes** (CHANGELOG 1.0.1): the signer refusal names the issuer; an unreadable signature is a refusal; a junction above a new folder is refused; the *Downloads* warnings are reworded; the pending-restart check asks the update agent; the User-Agent says 1.0.1.
+- **Revisit:** if PaulBlart wants the linked *Downloads* folder to fail the step.

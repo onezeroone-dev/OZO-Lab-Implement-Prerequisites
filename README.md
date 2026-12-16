@@ -20,14 +20,14 @@ This script replaces `ozo-ad-lab-implement-customization-prerequisites` and `ozo
 ## Prerequisites
 - A computer that can run Hyper-V: Windows 10 or 11 Pro, Enterprise or Education, with virtualization turned on in the firmware. Windows Server is also supported, but hasn't been tested yet; see [Windows Server hosts](#windows-server-hosts).
 - Windows PowerShell 5.1 or PowerShell 7, run as Administrator, in a session that a person is signed in to (not a scheduled task or a service).
-- The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.9.1 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.2.1 or later.
+- The [OZO](https://github.com/onezeroone-dev/OZO-PowerShell-Module) module, version 1.10.0 or later, the [OZOFiles](https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module) module, version 1.3.0 or later, and the [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.2.1 or later.
 - For the customization mode only: an internet connection, and space on the system drive for the Windows Assessment and Deployment Kit (ADK) Deployment Tools, two Windows evaluation ISOs (disc images) and two Linux ISOs, which together are several gigabytes.
 
 ## Installing the script
 This script is published to the [PowerShell Gallery](https://learn.microsoft.com/powershell/gallery/overview). In an Administrator PowerShell session, run:
 
 ```powershell
-Install-Module -Name OZO, OZOLogger
+Install-Module -Name OZO, OZOFiles, OZOLogger
 Install-Script -Name ozo-lab-implement-prerequisites
 ```
 
@@ -310,7 +310,7 @@ The script checks what it downloads before using it:
 - **Downloads in progress** are saved under a `.partial` name, so an interrupted download is never mistaken for a complete one. Each download shows a progress bar, except in a PowerShell session started with `-NonInteractive`; the progress isn't logged.
 - **Temporary files** go in a new folder under `%TEMP%` that only administrators can change from the moment it's created, and the script removes that folder when it ends. The ADK installer and the release archive are always downloaded, checked and used there.
 - **Copies for you to keep:** if you pass `-WinAdkPath` or `-LabZipPath`, the script also saves a copy at that path, and never reads it. The copy is made in the temporary folder, given full control for the operator, Administrators and SYSTEM only, and then moved to your path. If the copy can't be saved, for example because the path is inside a junction or symbolic link, the script only warns.
-- **The Windows ADK installer** is run only if its Authenticode signature is valid, it's signed by Microsoft Corporation, and its product name is "Windows Assessment and Deployment Kit". The script installs only the Deployment Tools, silently, and waits up to 30 minutes for it.
+- **The Windows ADK installer** is run only if its Authenticode signature is valid, it's signed by Microsoft Corporation and issued by a Microsoft Corporation certificate authority (both names read from the certificate itself), and its product name is "Windows Assessment and Deployment Kit". The script installs only the Deployment Tools, silently, and waits up to 30 minutes for it.
 - **The ADK's licence terms:** because the installation is silent, you don't see the ADK's licence terms; by running the customization mode, you accept them. Microsoft shows the terms only in the ADK installer, not on the [Windows ADK download page](https://learn.microsoft.com/windows-hardware/get-started/adk-install): to read them first, download the installer from that page and run it yourself as far as its licence page. Once the ADK is installed, they're in `C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Docs\Eula`. The terms don't allow you to share, publish or distribute the ADK, so keep any copy of the installer that you save with `-WinAdkPath` for your own use.
 - **The OZO Lab release** is pinned to the release that this version of the script was tested with, and to that release's commit, its exact version in Git (`-LabReleaseCommit`); an archive from any other commit is refused.
 - **The evaluation ISOs** are Microsoft evaluation software, under Microsoft's licence terms; the [OZO Lab README](https://github.com/onezeroone-dev/OZO-Lab#license) says what those terms cover.
@@ -375,7 +375,7 @@ Most parameters keep their names. These changed:
 The default switch name is now `OZO Lab NAT`, but an existing `OZO AD Lab NAT` switch is found and used, so an existing host keeps working without changes.
 
 ## Running the tests
-The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They replace Hyper-V, the network commands, the downloads, OZO and OZOLogger with test doubles, so they don't need the OZO modules and never change the computer. They must not be run in an elevated session, and the test script refuses to run in one. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
+The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They replace Hyper-V, the network commands, the downloads and OZOLogger with test doubles, and never change the computer. They use the development copies of the OZO and OZOFiles modules (the script needs versions that may not be published yet), so clone [OZO-PowerShell-Module](https://github.com/onezeroone-dev/OZO-PowerShell-Module) and [OZOFiles-PowerShell-Module](https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module) beside this repository, on their `development` branches; the tests stop if either is missing or too old. Some tests run a copy of the script in a new Windows PowerShell 5.1 and PowerShell 7 process, to check its module requirements and exit codes. They must not be run in an elevated session, and the test script refuses to run in one. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
 
 ```powershell
 pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
@@ -406,7 +406,7 @@ The live tests in `Tests\Live` check what the test doubles can't, on a real disk
 - that a lab folder is refused when the running account owns it, other accounts can change it, it holds a junction, or it is one;
 - the ADK installer check, against real Microsoft downloads.
 
-They need an elevated session and the OZO 1.9.1 and OZOLogger 1.2.1 modules, and you opt in by setting `OZO_LIVE_TESTS` to `1`. The tests create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
+They need an elevated session and the OZO (1.10.0 or later), OZOFiles (1.3.0 or later) and OZOLogger (1.2.1 or later) modules, and you opt in by setting `OZO_LIVE_TESTS` to `1`. The tests create two folders under `$Env:TEMP`, one of them holding junctions that point only inside it, and remove both afterwards. They never run an installer, enable a feature or change the network.
 
 To run the folder tests only:
 

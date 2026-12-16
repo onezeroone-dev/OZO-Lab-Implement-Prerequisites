@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-16 (consolidation Phase 2: 1.0.1 on the shared modules)
+
+- Agents: the consultant, Pshelly.
+- 1.0.1 requires OZO 1.10.0 and OZOFiles 1.3.0, and uses their downloader, desktop-account, *Downloads*, account-name, admin-only folder and ACL, Microsoft-signature and pending-reboot functions instead of its own copies (D31). `Download.Tests.ps1` removed (the module owns those tests); new `Requires.Tests.ps1` (child-process `#Requires` and exit codes 0/1/3010 on 5.1 and 7); `Tests\Support\OZOTestModules.ps1` loads the sibling dev modules.
+- 485/485 on 7.6.11 and 5.1 (also `-NonInteractive`), PSSA 0. Mutants killed: User-Agent 1.0.0; no CBS/WU signal filter; no `Catch` on the pending-reboot check; staging without `-CreateParents`; the 1.0.0 signer check (3 tests). Not shown to fail on 1.0.0: the parent-junction refusal (module behaviour) and the L4 guard (1.0.0 already met it).
+
 ## 2026-12-13 (merge-release 1.0.0)
 
 - Agents: the consultant.
