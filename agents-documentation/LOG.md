@@ -2,6 +2,44 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-17 (Contesta: pre-publication re-run at `43cd7be`; green)
+
+- Agents: Contesta. Code and tests not edited.
+- Official run, unelevated, all four documented commands from the repo root: **492 passed on Windows PowerShell 5.1.26100.10248 and PowerShell 7.6.11, with and without `-NonInteractive`** (Pester 6.2.0, Windows 11 10.0.26300), exit 0, none skipped. Covers `43cd7be`, made after the audit.
+- Refusal: with only OZO 1.9.1 and OZOFiles 1.2.0 installed, all 10 `Requires.Tests.ps1` tests (RQ1-4) ran (none skipped) and passed, the child-process refusals included.
+
+## 2026-12-16 (Pshelly: Contesta's two findings)
+
+- Agents: Pshelly. Tests only; script unchanged.
+- M3 gap: the `Mount` link test now rethrows a real OZOFiles refusal (TestDrive junction, real `New-OZODirectoryWithSecurity -ErrorAction Stop`; the test pins its ID `OZOFilesParentIsLink,New-OZODirectoryWithSecurity`), and a new static test passes real, wrapped and near-miss records to `TestLinkRefusal`. M3 (pattern without `(,|$)`) is killed by both. Pitfall found: a mock body finds variables by name through the script under test too, so the test's `$Refusal` lost to the script's own `$Refusal` (an empty string); the test variables now have unique names.
+- RQ4: `Get-QualifyingCopy`'s probe prints a marker before each folder, only marked lines count, and a nonzero probe exit fails the test instead of skipping it. Same fix in Create-VMs and Customize-ISOs.
+
+## 2026-12-16 (Contesta: official audit of 1.0.1, green and sound, one missing test)
+
+- Agents: Contesta. Scope: 22331d5, d3db8e1, 7496361 (HEAD 7496361); focus on the parent-junction test, the L4 guard (`Prerequisites.Tests.ps1:1728`) and RQ4's skip. Code and tests not edited.
+- Official run, unelevated, sibling OZO 1.10.0 and OZOFiles 1.3.0 `development`: **491/491 on 7.6.11 and 5.1.26100.10248, each also `-NonInteractive`** (Pester 6.2.0), exit 0, none skipped; PSSA 1.25.0: 0.
+- Mutants (in place, restored by byte copy, `git diff` empty; on 7), **9 of 10 killed**: M1 no ancestor link found (3 L1 tests); M2 M1 plus a link-following create, modelling 1.0.0 (kills the parent-junction test `:876`, so it does fail on link-following code); M4 `TestLinkRefusal` always false (2); M5 failed link check fails open (1); M6 no walk up missing parents (1); M7 ISOs into `\Downloads\` (30, L4 among them); M7b temp folder under `%TEMP%\Downloads` (L4's path filter alone: 2 calls); M8 `#Requires` OZO 1.9.1 (RQ4 x2, Script.Tests); M9 OZOFiles 1.2.0 (RQ4 x2). **Survived: M3**, `TestLinkRefusal` pattern without `(,|$)`.
+- Missing (Pshelly): the real refusal's ID is `OZOFilesParentIsLink,New-OZODirectoryWithSecurity` (probe on 7 and 5.1), but the two catch tests (`:921`, `:932`) throw a bare `OZOFilesParentIsLink`, so the comma form is untested. Add a test that passes a real refusal's ErrorRecord (TestDrive junction, real `New-OZODirectoryWithSecurity -ErrorAction Stop`) through the catch or to `TestLinkRefusal`.
+- Fragile (Pshelly): RQ4 skips (`Requires.Tests.ps1:159-160`) when the child finds OZO 1.10.0 / OZOFiles 1.3.0 anywhere it searches, so it'll likely skip on this host once they're installed from the Gallery (warning only, exit 0). And `Get-QualifyingCopy` (`:99`) counts every non-blank output line, so a probe that errors skips instead of failing; print a marker and check the probe's exit code. Note: `Script.Tests.ps1:137` loops without its own count (`:127` guards it).
+
+## 2026-12-16 (PaulBlart's 1.0.1 review: L1 and I1 fixed)
+
+- Agents: the consultant, PaulBlart (review e2170d0), Pshelly.
+- L1: before downloading, `TestLabParentLinks` checks the nearest existing folder above `-LabPath` and its ancestors with `Get-OZOReparsePoint -Ancestors`; a link fails LabResources with a message naming it and suggesting a drive-letter path, and a failed check refuses too. Both catches (release, existing-folder `Mount`) recognise `OZOFilesParentIsLink` / `OZOFilesDirectoryLinked` and give the same advice instead of "internet connection" or "remove the lab folder".
+- I1: CHANGELOG line on the desktop account reworded (an unreadable File Explorer owner makes the account unknown).
+- 5 new tests fail on 22331d5 and pass now; the full suite was run on 7 and 5.1 (also `-NonInteractive`) with PSSA (results in the commit). PaulBlart's answers: Q1-Q4 need no change.
+
+## 2026-12-16 (consolidation Phase 2: 1.0.1 on the shared modules)
+
+- Agents: the consultant, Pshelly.
+- 1.0.1 requires OZO 1.10.0 and OZOFiles 1.3.0, and uses their downloader, desktop-account, *Downloads*, account-name, admin-only folder and ACL, Microsoft-signature and pending-reboot functions instead of its own copies (D31). `Download.Tests.ps1` removed (the module owns those tests); new `Requires.Tests.ps1` (child-process `#Requires` and exit codes 0/1/3010 on 5.1 and 7); `Tests\Support\OZOTestModules.ps1` loads the sibling dev modules.
+- 485/485 on 7.6.11 and 5.1 (also `-NonInteractive`), PSSA 0. Mutants killed: User-Agent 1.0.0; no CBS/WU signal filter; no `Catch` on the pending-reboot check; staging without `-CreateParents`; the 1.0.0 signer check (3 tests). Not shown to fail on 1.0.0: the parent-junction refusal (module behaviour) and the L4 guard (1.0.0 already met it).
+
+## 2026-12-13 (merge-release 1.0.0)
+
+- Agents: the consultant.
+- Squash-merged PR #1 (8b2cb2b); released v1.0.0 (immutable): https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.0. `development` rebuilt from `main`. Next: the human signs and publishes (OZO-Publish-PowerShell).
+
 ## 2026-12-13 (release step 2a: OZO-Lab v2.0.0 pinned; Contesta)
 
 - Agents: the consultant, Contesta.

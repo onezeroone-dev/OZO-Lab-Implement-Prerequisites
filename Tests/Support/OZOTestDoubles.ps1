@@ -4,9 +4,9 @@
     .DESCRIPTION
     Dot-source this script in a BeforeAll block, call New-OZOScriptUnderTest once and Add-OZOTestFailClosedMock once, then call Add-OZOTestMock in a BeforeEach block and Restore-OZOTestEnvironmentVariable in an AfterEach block.
 
-    The script declares #Requires -RunAsAdministrator and #Requires -Modules for OZO 1.9.1 and OZOLogger 1.2.1. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. Every OZO and OZOLogger function the script calls is mocked, so the tests run with OZO 1.7.0 or with no OZO module at all.
+    The script declares #Requires -RunAsAdministrator and #Requires -Modules for OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. This file loads the development OZO and OZOFiles modules from the sibling repos (OZOTestModules.ps1), never a copy from the PowerShell Gallery. The script's calls to Get-OZOUserInteractive, Get-OZOYesNo, Get-OZOPendingReboot, Save-OZODownload and New-OZOLogger are mocked; the other module functions run for real, with the CIM and signature commands they call mocked inside the OZO module (Mock -ModuleName OZO). New-OZODirectoryWithSecurity runs for real on the TestDrive, with an ACL the unelevated test account can own (Get-OZOTestDirectorySecurity).
 
-    Safeguards: this script throws in an elevated session; Add-OZOTestFailClosedMock makes every command that changes the host or reaches the network throw unless a test mocks it; Add-OZOTestMock points $Env:TEMP at the TestDrive; and New-OZOTestEnvironment puts every path under the TestDrive.
+    Safeguards: this script throws in an elevated session; Add-OZOTestFailClosedMock makes every command that changes the host or reaches the network throw unless a test mocks it, and every CIM call inside the OZO module too; Add-OZOTestMock points $Env:TEMP at the TestDrive; and New-OZOTestEnvironment puts every path under the TestDrive.
 
     The fake host lives in one global variable, $global:OZOTestState, because the mocks run while the script under test is running, where $script: is that script's scope. Remove-OZOTestState deletes it in AfterAll.
 #>
@@ -20,6 +20,9 @@ If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Se
     # Session is elevated; throw, so no test runs where a mock that failed to load could change the host
     throw "Run the unit tests in a session that isn't elevated. They mock every change and never need Administrator rights."
 }
+
+# Load the development OZO and OZOFiles modules, which the script requires; this throws if either is missing or too old
+. (Join-Path -Path $PSScriptRoot -ChildPath "OZOTestModules.ps1")
 
 # Set the parameters of the stub functions, for commands that aren't installed; the stubs only need the parameters that the script passes
 $script:OZOTestStubParameters = [Ordered]@{
@@ -40,7 +43,6 @@ $script:OZOTestStubParameters = [Ordered]@{
     "New-NetIPAddress"              = '$IPAddress, $PrefixLength, $InterfaceIndex'
     "Get-NetNat"                    = ''
     "New-NetNat"                    = '$Name, $InternalIPInterfaceAddressPrefix'
-    "Save-OZOLabDownload"           = '[String]$Uri, [String]$OutFile, [String]$Activity, [Switch]$ShowProgress'
 }
 
 # Record the stubs this file defines, so Remove-OZOTestState can remove them
@@ -56,6 +58,26 @@ ForEach ($CommandName in $script:OZOTestStubParameters.Keys) {
     }
 }
 
+# Define Get-OZOTestCertificate globally, because the Get-AuthenticodeSignature mock that calls it runs for the OZO module; it returns a real certificate, made in memory and cached, whose subject and issuer are the given names, so Test-OZOMicrosoftSignature reads them as it would from a real signature
+$global:OZOTestCertificates = @{}
+$null = New-Item -Path "Function:\global:Get-OZOTestCertificate" -Force -Value {
+    Param ([String]$Subject, [String]$Issuer)
+    [String] $Key = $Subject + "|" + $Issuer
+    # Determine if the certificate isn't made yet
+    If ($global:OZOTestCertificates.ContainsKey($Key) -eq $false) {
+        # Make a certificate authority with the issuer's name, then a certificate it signs with the subject's name; RSA.Create and CertificateRequest work in .NET Framework 4.7.2 and later, and in .NET
+        $Hash = [System.Security.Cryptography.HashAlgorithmName]::SHA256
+        $Padding = [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+        $AuthorityRequest = New-Object -TypeName System.Security.Cryptography.X509Certificates.CertificateRequest -ArgumentList $Issuer, ([System.Security.Cryptography.RSA]::Create()), $Hash, $Padding
+        $AuthorityRequest.CertificateExtensions.Add((New-Object -TypeName System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension -ArgumentList $true, $false, 0, $true))
+        $Authority = $AuthorityRequest.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(1))
+        $Request = New-Object -TypeName System.Security.Cryptography.X509Certificates.CertificateRequest -ArgumentList $Subject, ([System.Security.Cryptography.RSA]::Create()), $Hash, $Padding
+        $global:OZOTestCertificates[$Key] = $Request.Create($Authority, [DateTimeOffset]::Now.AddHours(-1), [DateTimeOffset]::Now.AddHours(1), [Byte[]](1, 2, 3, 4))
+    }
+    # Return the certificate without unrolling it
+    , $global:OZOTestCertificates[$Key]
+}
+
 # Set the commands that change the host or reach the network, and the parameter types each mock must remove so fake objects bind; with RSAT's ServerManager installed, Windows PowerShell 5.1 turns Install-WindowsFeature's -Name string into a Feature object, so the mock's filters wouldn't match "Hyper-V"
 $script:OZOTestGuardedCommands = [Ordered]@{
     "Enable-WindowsOptionalFeature" = @()
@@ -68,7 +90,7 @@ $script:OZOTestGuardedCommands = [Ordered]@{
     "Restart-Computer"              = @()
     "Start-Process"                 = @()
     "Invoke-WebRequest"             = @()
-    "Save-OZOLabDownload"           = @()
+    "Save-OZODownload"              = @()
     "Invoke-RestMethod"             = @()
     "Set-Acl"                       = @("AclObject")
     "Invoke-CimMethod"              = @("InputObject")
@@ -99,13 +121,13 @@ Function New-OZOScriptUnderTest {
         throw "The script no longer reads the command line as the tests expect; update New-OZOScriptUnderTest."
     }
     $SourceText = $SourceText.Replace($Probe, '[OZOLabPrerequisites]::TestNonInteractive($global:OZOTestState.CommandLineArgs)')
-    # Record the ACL that each new folder is created with, and create it with one the unelevated test account can use; an unelevated account can neither own a folder as Administrators nor write into an admin-only one, and the real creation method still runs
-    $Create = '[OZOLabPrerequisites]::NewDirectoryWithSecurity($Path,[OZOLabPrerequisites]::NewAdminOnlySecurity())'
-    # Determine if the call to replace is missing
-    If ($SourceText.IndexOf($Create) -lt 0) {
+    # Record the ACL that each new folder is created with, and create it with one the unelevated test account can use; an unelevated account can neither own a folder as Administrators nor write into an admin-only one, and the real New-OZODirectoryWithSecurity still runs, with its own checks
+    $Create = '-Security (New-OZOAdminOnlyDirectorySecurity) -CreateParents:$CreateParents'
+    # Determine if the call to replace is missing, or appears more than once
+    If (([Regex]::Matches($SourceText, [Regex]::Escape($Create))).Count -ne 1) {
         throw "The script no longer creates its folders as the tests expect; update New-OZOScriptUnderTest."
     }
-    $SourceText = $SourceText.Replace($Create, '[OZOLabPrerequisites]::NewDirectoryWithSecurity($Path,(Get-OZOTestDirectorySecurity -Path $Path -Requested ([OZOLabPrerequisites]::NewAdminOnlySecurity())))')
+    $SourceText = $SourceText.Replace($Create, '-Security (Get-OZOTestDirectorySecurity -Path $Path -CreateParents $CreateParents -Requested (New-OZOAdminOnlyDirectorySecurity)) -CreateParents:$CreateParents')
     # Write the copy, keeping the file name
     $Folder = Join-Path -Path $TestDrive -ChildPath "ScriptUnderTest"
     $null = New-Item -ItemType Directory -Path $Folder -Force
@@ -248,6 +270,10 @@ Function Add-OZOTestFailClosedMock {
             Mock -CommandName $CommandName -MockWith { throw "Unmocked command; the unit tests must never change the host or reach the network." }
         }
     }
+    # Make the CIM and signature commands that the OZO module's functions call throw unless a test mocks them inside the module, so a module function never reads the real host
+    Mock -CommandName Get-CimInstance -ModuleName OZO -MockWith { throw "Unmocked command in the OZO module; the unit tests must never read the real host." }
+    Mock -CommandName Invoke-CimMethod -ModuleName OZO -RemoveParameterType InputObject -MockWith { throw "Unmocked command in the OZO module; the unit tests must never read the real host." }
+    Mock -CommandName Get-AuthenticodeSignature -ModuleName OZO -MockWith { throw "Unmocked command in the OZO module; the unit tests must never read the real host." }
 }
 
 # Add-OZOTestMock function
@@ -307,6 +333,8 @@ Function Add-OZOTestMock {
         Addresses           = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ IPAddress = "172.16.1.1"; InterfaceIndex = 21; PrefixLength = 24 })
         Nats                = [System.Collections.Generic.List[PSCustomObject]]@([PSCustomObject]@{ Name = "OZO Lab NAT"; InternalIPInterfaceAddressPrefix = "172.16.1.0/24" })
         PendingKey          = $false
+        PendingSignals      = $null
+        PendingFails        = $false
         OscdimgExePath      = $null
         SimExePath          = $null
         SignatureStatus     = "Valid"
@@ -384,15 +412,21 @@ Function Add-OZOTestMock {
     Mock -CommandName Add-LocalGroupMember -RemoveParameterType Group, Member -MockWith { $global:OZOTestState.GroupMembers.Add([String]$Member) }
     # Mock the service and pending-restart checks; Test-Path is never mocked, so it runs for real on the TestDrive
     Mock -CommandName Get-CimInstance -MockWith { [PSCustomObject]@{ HypervisorPresent = $global:OZOTestState.HypervisorPresent } } -ParameterFilter { $ClassName -eq "Win32_ComputerSystem" }
-    # Mock the desktop-account lookup: explorer.exe in this session, and its owner SID
+    # Mock the desktop-account lookup that Get-OZODesktopUserSid makes inside the OZO module: explorer.exe in this session, and its owner SID
     # Explorers, when set, lists fake explorer.exe processes, each with ExecutablePath and OwnerSid; otherwise there is one, Windows' own, owned by DesktopSid
     # Under -WhatIf, GetOwnerSid returns nothing unless the call turns -WhatIf off, as the real Invoke-CimMethod does
-    Mock -CommandName Get-CimInstance -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { If ($null -ne $global:OZOTestState.Explorers) { $global:OZOTestState.Explorers } Else { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
-    Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { If ($WhatIfPreference -eq $true -and -not ($PesterBoundParameters.ContainsKey("WhatIf") -and $PesterBoundParameters["WhatIf"] -eq $false)) { return }; $Sid = $global:OZOTestState.DesktopSid; If ($null -ne $InputObject.PSObject.Properties["OwnerSid"]) { $Sid = $InputObject.OwnerSid }; [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $Sid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
-    # Profiles lists fake user profiles by SID; an account not in it has none
-    Mock -CommandName Get-CimInstance -MockWith { ForEach ($Sid in @($global:OZOTestState.Profiles.Keys)) { If ($Filter -eq ("SID='" + $Sid + "'")) { [PSCustomObject]@{ LocalPath = $global:OZOTestState.Profiles[$Sid] } } } } -ParameterFilter { $ClassName -eq "Win32_UserProfile" }
+    Mock -CommandName Get-CimInstance -ModuleName OZO -MockWith { If ($global:OZOTestState.ExplorerMissing -eq $false) { If ($null -ne $global:OZOTestState.Explorers) { $global:OZOTestState.Explorers } Else { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } } } } -ParameterFilter { $ClassName -eq "Win32_Process" }
+    Mock -CommandName Invoke-CimMethod -ModuleName OZO -RemoveParameterType InputObject -MockWith { If ($WhatIfPreference -eq $true -and -not ($PesterBoundParameters.ContainsKey("WhatIf") -and $PesterBoundParameters["WhatIf"] -eq $false)) { return }; $Sid = $global:OZOTestState.DesktopSid; If ($null -ne $InputObject.PSObject.Properties["OwnerSid"]) { $Sid = $InputObject.OwnerSid }; [PSCustomObject]@{ ReturnValue = $global:OZOTestState.OwnerReturnValue; Sid = $Sid } } -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+    # Profiles lists fake user profiles by SID, for Get-OZOUserDownloadsPath inside the OZO module; an account not in it has none
+    Mock -CommandName Get-CimInstance -ModuleName OZO -MockWith { ForEach ($Sid in @($global:OZOTestState.Profiles.Keys)) { If ($Filter -eq ("SID='" + $Sid + "'")) { [PSCustomObject]@{ LocalPath = $global:OZOTestState.Profiles[$Sid] } } } } -ParameterFilter { $ClassName -eq "Win32_UserProfile" }
     Mock -CommandName Get-Service -MockWith { [PSCustomObject]@{ Name = "vmms"; Status = $global:OZOTestState.VmmsStatus } } -ParameterFilter { $Name -eq "vmms" }
-    Mock -CommandName Get-Item -MockWith { If ($global:OZOTestState.PendingKey -eq $true) { [PSCustomObject]@{ Name = $LiteralPath } } } -ParameterFilter { "$LiteralPath" -like "HKLM:*" }
+    # Mock the pending-restart check; PendingSignals, when set, are the signals; otherwise PendingKey gives the Component Based Servicing signal; PendingFails makes the check throw
+    Mock -CommandName Get-OZOPendingReboot -MockWith {
+        If ($global:OZOTestState.PendingFails -eq $true) { throw "Injected pending-restart failure" }
+        [String[]] $Signals = @()
+        If ($null -ne $global:OZOTestState.PendingSignals) { $Signals = [String[]]$global:OZOTestState.PendingSignals } ElseIf ($global:OZOTestState.PendingKey -eq $true) { $Signals = [String[]]@("Component Based Servicing") }
+        [PSCustomObject]@{ RestartPending = ($Signals.Count -gt 0); Signals = $Signals; PendingFileRename = $false }
+    }
     # Mock the network commands
     Mock -CommandName Get-VMSwitch -MockWith { $global:OZOTestState.Switches.ToArray() }
     Mock -CommandName New-VMSwitch -MockWith {
@@ -408,10 +442,10 @@ Function Add-OZOTestMock {
     # Mock the restart
     Mock -CommandName Restart-Computer -MockWith { }
     # Mock the downloads; the fake download writes the URI as the file's content, under the TestDrive only
-    Mock -CommandName Save-OZOLabDownload -MockWith {
+    Mock -CommandName Save-OZODownload -MockWith {
         # Determine if the path is outside the TestDrive
         If ([System.IO.Path]::GetFullPath($OutFile).StartsWith([System.IO.Path]::GetFullPath($TestDrive), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
-            throw ("Fake Save-OZOLabDownload refused a path outside the TestDrive: " + $OutFile)
+            throw ("Fake Save-OZODownload refused a path outside the TestDrive: " + $OutFile)
         }
         Set-Content -LiteralPath $OutFile -Value $Uri -NoNewline -Encoding Ascii
         # Determine if this download should fail part-way; the partial file stays, as after a dropped connection
@@ -455,9 +489,9 @@ Function Add-OZOTestMock {
         $Security.SetOwner((New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Owner))
         $Security
     }
-    # Mock the ADK installer checks and the installer
-    Mock -CommandName Get-AuthenticodeSignature -MockWith {
-        [PSCustomObject]@{ Status = $global:OZOTestState.SignatureStatus; SignerCertificate = [PSCustomObject]@{ Subject = $global:OZOTestState.SignerSubject; Issuer = $global:OZOTestState.SignerIssuer } }
+    # Mock the ADK installer checks and the installer; Test-OZOMicrosoftSignature runs for real and reads the names from a real certificate, made in memory with the fake host's subject and issuer
+    Mock -CommandName Get-AuthenticodeSignature -ModuleName OZO -MockWith {
+        [PSCustomObject]@{ Status = $global:OZOTestState.SignatureStatus; SignerCertificate = (Get-OZOTestCertificate -Subject $global:OZOTestState.SignerSubject -Issuer $global:OZOTestState.SignerIssuer) }
     }
     Mock -CommandName Get-Item -MockWith { [PSCustomObject]@{ VersionInfo = [PSCustomObject]@{ ProductName = $global:OZOTestState.AdkProduct } } } -ParameterFilter { "$LiteralPath" -like "*adksetup.exe" }
     Mock -CommandName Start-Process -MockWith {
@@ -532,11 +566,13 @@ Function Get-OZOTestDirectorySecurity {
         .SYNOPSIS
         Records the ACL the script asked to create a folder with, and returns one that the unelevated test account can own and use.
         .DESCRIPTION
-        New-OZOScriptUnderTest puts this function between the script's NewAdminOnlySecurity and NewDirectoryWithSecurity calls. It adds the path, the requested owner and whether the requested ACL is protected and names only Administrators and SYSTEM to NewDirectories in the fake host. It returns a protected ACL owned by, and giving full control to, the account running the tests.
+        New-OZOScriptUnderTest puts this function between the script's New-OZOAdminOnlyDirectorySecurity and New-OZODirectoryWithSecurity calls. It adds the path, the requested owner, whether the requested ACL is protected and names only Administrators and SYSTEM, and whether missing parent folders are created, to NewDirectories in the fake host. It returns a protected ACL owned by, and giving full control to, the account running the tests.
         .PARAMETER Path
         Specifies the folder being created.
         .PARAMETER Requested
         Specifies the ACL the script asked for.
+        .PARAMETER CreateParents
+        Specifies whether the script asked for missing parent folders to be created.
         .EXAMPLE
         Get-OZOTestDirectorySecurity -Path $Path -Requested $Security
         Records the request and returns the test account's ACL.
@@ -547,14 +583,16 @@ Function Get-OZOTestDirectorySecurity {
     [OutputType([System.Security.AccessControl.DirectorySecurity])]
     Param (
         [Parameter(Mandatory = $true)][String]$Path,
-        [Parameter(Mandatory = $true)][System.Security.AccessControl.DirectorySecurity]$Requested
+        [Parameter(Mandatory = $true)][System.Security.AccessControl.DirectorySecurity]$Requested,
+        [Parameter(Mandatory = $false)][Boolean]$CreateParents = $false
     )
     # Record the request
     $Identities = @($Requested.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
     $global:OZOTestState.NewDirectories.Add([PSCustomObject]@{
-        Path      = $Path
-        Owner     = $Requested.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        AdminOnly = ($Requested.AreAccessRulesProtected -eq $true -and ($Identities -join ",") -eq "S-1-5-18,S-1-5-32-544")
+        Path          = $Path
+        Owner         = $Requested.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        AdminOnly     = ($Requested.AreAccessRulesProtected -eq $true -and ($Identities -join ",") -eq "S-1-5-18,S-1-5-32-544")
+        CreateParents = $CreateParents
     })
     # Build the test account's ACL
     $User = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -647,9 +685,11 @@ Function Remove-OZOTestState {
     Param ()
     # Restore the environment variables and remove the globals
     Restore-OZOTestEnvironmentVariable
-    ForEach ($Name in @("OZOTestState", "OZOTestRealTemp", "OZOTestRealSystemDrive")) {
+    ForEach ($Name in @("OZOTestState", "OZOTestRealTemp", "OZOTestRealSystemDrive", "OZOTestCertificates")) {
         Remove-Variable -Name $Name -Scope Global -ErrorAction SilentlyContinue
     }
+    # Remove the global certificate helper
+    Remove-Item -Path "Function:\global:Get-OZOTestCertificate" -ErrorAction SilentlyContinue
     # Determine if stubs were defined
     If ($null -ne (Get-Variable -Name OZOTestStubNames -Scope Global -ErrorAction SilentlyContinue)) {
         ForEach ($CommandName in $global:OZOTestStubNames) {

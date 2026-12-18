@@ -42,7 +42,7 @@ They're in git history if needed.
 - `Tests/Unit/Script.Tests.ps1` reads the comment-based help, so run the
   suite after any change to the help, even a documentation-only one.
 - **Live tests** (opt-in, never run yet): `Tests\Live\Live.Tests.ps1`, 11
-  tests. They need an elevated shell, OZO 1.9.1 and OZOLogger 1.2.1 (dot-sourcing the script
+  tests. They need an elevated shell, OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1 (dot-sourcing the script
   hits `#Requires`) and `OZO_LIVE_TESTS=1`. The folder, ownership and
   junction tests run alone with
   `Invoke-Pester -Path .\Tests\Live -Tag Live -Output Detailed`; the two
@@ -59,9 +59,37 @@ They're in git history if needed.
 
 ## Architecture and key facts
 
-- Version 1.0.0. `#Requires -Version 5.1`, OZO 1.9.1, OZOLogger 1.2.1,
-  `-RunAsAdministrator` (`ozo-lab-implement-prerequisites.ps1:1-3`).
-  **Verified**.
+- Version 1.0.1. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
+  OZOLogger 1.2.1, `-RunAsAdministrator`
+  (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-16.
+- **Shared functions (1.0.1, consolidation Phase 2, D31):** downloads go
+  through `Save-OZODownload` (User-Agent `ozo-lab-implement-prerequisites/<ver>`,
+  the class's `UserAgent` property; bump it with `.VERSION`); the desktop
+  account, its *Downloads* folder and account names through
+  `Get-OZODesktopUserSid`, `Get-OZOUserDownloadsPath` and
+  `Resolve-OZOAccountName`; admin-only folders through
+  `New-OZODirectoryWithSecurity` + `New-OZOAdminOnlyDirectorySecurity` and
+  `Test-OZOAdminOnlyAcl`; the ADK signer through `Test-OZOMicrosoftSignature`
+  (the product-name check stays local); the pending-restart warning through
+  `Get-OZOPendingReboot`, filtered to the CBS and Windows Update signals;
+  the check for links above a new `-LabPath`, before the download, through
+  `Get-OZOReparsePoint -Ancestors` (`TestLabParentLinks`, PaulBlart L1).
+  To make `New-OZODirectoryWithSecurity` fail for one path in a test, mock
+  it without a filter and pass every other path to the real function,
+  captured first with `Get-Command -Module OZOFiles`: a filtered mock has
+  no fallthrough, `$PSBoundParameters` is empty in a mock body, and
+  `OZOFiles\New-OZODirectoryWithSecurity` reaches the mock again (call
+  depth overflow).
+- **Unit tests and the modules:** the suite loads the development OZO and
+  OZOFiles from the sibling clones (`Tests\Support\OZOTestModules.ps1`;
+  stops if missing or too old) and never the Gallery. Commands called
+  *inside* a module function (`Get-CimInstance`, `Invoke-CimMethod`,
+  `Get-AuthenticodeSignature`) are mocked with `-ModuleName OZO`, and
+  `Should -Invoke` needs the same. The signature mock returns a real
+  in-memory certificate (`Get-OZOTestCertificate`), because
+  `Test-OZOMicrosoftSignature` reads the encoded names. `Requires.Tests.ps1`
+  runs a stubbed copy of the script in a 5.1 and a 7 `-File` child for the
+  `#Requires` versions and the exit codes 0, 1 and 3010.
 - **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.0.0 tag's
   full commit SHA, `fa926cf2b1cc5788b359ee3642ac100ddc12e09f` (pinned
   2026-12-13; `# RELEASE STEP:` comment in the `Param` block). A non-hex

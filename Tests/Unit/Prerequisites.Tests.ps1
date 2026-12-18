@@ -52,9 +52,10 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "never calls a customization command in installation mode" {
             $null = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
-            ForEach ($Command in @("Save-OZOLabDownload", "Invoke-RestMethod", "Start-Process", "Expand-Archive", "Get-AuthenticodeSignature")) {
+            ForEach ($Command in @("Save-OZODownload", "Invoke-RestMethod", "Start-Process", "Expand-Archive")) {
                 Should -Invoke -CommandName $Command -Times 0 -Exactly
             }
+            Should -Invoke -CommandName Get-AuthenticodeSignature -ModuleName OZO -Times 0 -Exactly
         }
         It "points each mode to its own next step" -ForEach @(
             @{ Mode = "Customization"; Pattern = "ozo-lab-customize-isos" }
@@ -80,7 +81,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Second.ExitCode | Should -Be 0
             @($Second.Results | Where-Object { $_.Status -ne "Satisfied" }).Count | Should -Be 0
             # One ADK installer, one release archive and four ISOs
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
         }
     }
@@ -326,7 +327,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).Nats.Clear()
             $Run = Invoke-Run -Parameters $script:Parameters
             # One ADK installer, one release archive and four ISOs
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly
             ForEach ($Command in @("New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Get-VMSwitch")) {
                 Should -Invoke -CommandName $Command -Times 0 -Exactly
@@ -355,6 +356,26 @@ Describe "ozo-lab-implement-prerequisites" {
             ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Match "pending restart from other updates"
             (Get-Step $Run "Network").Status | Should -Be "Satisfied"
             Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 0
+        }
+        It "warns for the <Signal> signal from Get-OZOPendingReboot: <Warns> (1.0.1)" -ForEach @(
+            @{ Signal = "Component Based Servicing"; Warns = $true }
+            @{ Signal = "Windows Update"; Warns = $true }
+            @{ Signal = "Computer rename"; Warns = $false }
+        ) {
+            (Get-OZOTestState).FeatureState = "Enabled"
+            (Get-OZOTestState).PendingSignals = [String[]]@($Signal)
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            (((Get-OZOTestLogMessage -Level Warning) -join " ") -match "pending restart from other updates") | Should -Be $Warns
+            Should -Invoke -CommandName Get-OZOPendingReboot -Times 1 -Exactly
+            $Run.ExitCode | Should -Be 0
+        }
+        It "neither warns nor fails when the pending-restart check fails (1.0.1)" {
+            (Get-OZOTestState).FeatureState = "Enabled"
+            (Get-OZOTestState).PendingFails = $true
+            $Run = Invoke-Run -Parameters (New-OZOTestEnvironment -Mode Installation)
+            ((Get-OZOTestLogMessage -Level Warning) -join " ") | Should -Not -Match "pending restart from other updates"
+            (Get-Step $Run "Summary").Status | Should -Be "Satisfied"
             $Run.ExitCode | Should -Be 0
         }
     }
@@ -462,7 +483,7 @@ Describe "ozo-lab-implement-prerequisites" {
                 $null = Invoke-Run -Parameters $script:Parameters
                 Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
-                Should -Invoke -CommandName Get-CimInstance -Times 1 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -and $Filter -eq ("Name='explorer.exe' AND SessionId=" + [Diagnostics.Process]::GetCurrentProcess().SessionId) }
+                Should -Invoke -CommandName Get-CimInstance -ModuleName OZO -Times 1 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -and $Filter -eq ("Name='explorer.exe' AND SessionId=" + [Diagnostics.Process]::GetCurrentProcess().SessionId) }
             }
             It "adds the desktop account when the answer is y, and warns that it isn't an administrator" {
                 (Get-OZOTestState).DesktopSid = $script:OtherSid
@@ -524,7 +545,7 @@ Describe "ozo-lab-implement-prerequisites" {
             It "uses the running account without asking when <Case>" -ForEach @(
                 @{ Case = "explorer.exe isn't running in this session"; Setup = { (Get-OZOTestState).ExplorerMissing = $true } }
                 @{ Case = "the owner can't be read"; Setup = { (Get-OZOTestState).OwnerReturnValue = 2 } }
-                @{ Case = "the process lookup fails"; Setup = { Mock -CommandName Get-CimInstance -MockWith { Write-Error -Message "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_Process" } } }
+                @{ Case = "the process lookup fails"; Setup = { Mock -CommandName Get-CimInstance -ModuleName OZO -MockWith { throw "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_Process" } } }
             ) {
                 (Get-OZOTestState).DesktopSid = $script:OtherSid
                 . $Setup
@@ -564,7 +585,7 @@ Describe "ozo-lab-implement-prerequisites" {
             ) {
                 (Get-OZOTestState).Explorers = @([PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExePath; OwnerSid = $script:OtherSid })
                 $null = Invoke-Run -Parameters $script:Parameters
-                Should -Invoke -CommandName Invoke-CimMethod -Times 0 -Exactly -ParameterFilter { $MethodName -eq "GetOwnerSid" }
+                Should -Invoke -CommandName Invoke-CimMethod -ModuleName OZO -Times 0 -Exactly -ParameterFilter { $MethodName -eq "GetOwnerSid" }
                 Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:CurrentSid }
             }
@@ -586,7 +607,7 @@ Describe "ozo-lab-implement-prerequisites" {
                 (Get-OZOTestState).DesktopSid = "S-1-5-21-9-9-9-1001"
                 $Run = Invoke-Run -Parameters $script:Parameters
                 Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { "$Member" -eq $script:OtherSid }
-                Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" }
+                Should -Invoke -CommandName Get-CimInstance -ModuleName OZO -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" }
                 Should -Invoke -CommandName Get-OZOYesNo -Times 0 -Exactly
                 (Get-Step $Run "LocalGroup").Message | Should -Match ([Regex]::Escape("Added " + $script:OtherName + " to Hyper-V Administrators. " + $script:OtherName + " must sign out and back in"))
             }
@@ -666,13 +687,13 @@ Describe "ozo-lab-implement-prerequisites" {
             ForEach ($Tool in @($script:Parameters.OscdimgExePath, $script:Parameters.SimExePath)) { $null = New-Item -ItemType File -Path $Tool -Force }
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" }
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" }
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly
         }
         It "downloads into a new admin-only temporary folder, verifies, installs the Deployment Tools and removes the folder" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
             $Created = @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -like ((Get-OZOTestState).Temp + "\ozo-lab-*") })
             $Created.Count | Should -Be 1
             $Created[0].AdminOnly | Should -BeTrue
@@ -695,6 +716,27 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "ADK").Message | Should -Match $Pattern
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly
             $Run.ExitCode | Should -Be 1
+        }
+        It "names the signer and the issuer when it refuses the signature (Test-OZOMicrosoftSignature, 1.0.1)" {
+            (Get-OZOTestState).SignerIssuer = "CN=Evil CA, O=Evil, C=US"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Message | Should -Match ([Regex]::Escape("Refused to run the downloaded installer: it is signed by 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US', issued by 'CN=Evil CA, O=Evil, C=US', not Microsoft Corporation."))
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+        }
+        It "security: refuses a signer whose quoted name only looks like Microsoft Corporation, which 1.0.0 accepted (1.0.1)" {
+            (Get-OZOTestState).SignerSubject = 'CN=Microsoft Corporation, OU="a, O=Microsoft Corporation, b", O=Contoso, C=US'
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Failed"
+            (Get-Step $Run "ADK").Message | Should -Match "Refused to run the downloaded installer: it is signed by "
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            $Run.ExitCode | Should -Be 1
+        }
+        It "refuses, as a refusal rather than an unexpected error, a signature that can't be read (1.0.1)" {
+            Mock -CommandName Get-AuthenticodeSignature -ModuleName OZO -MockWith { throw "Injected signature failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "ADK").Status | Should -Be "Failed"
+            (Get-Step $Run "ADK").Message | Should -Match ([Regex]::Escape("Refused to run the downloaded installer: its Authenticode signature can't be read (Injected signature failure)."))
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
         }
         It "regression: stops the installer and fails after the deadline instead of waiting forever" {
             (Get-OZOTestState).AdkFinishes = $false
@@ -735,8 +777,8 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters.WinAdkPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "adksetup.exe"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "ADK").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
-            Should -Invoke -CommandName Get-AuthenticodeSignature -Times 1 -Exactly -ParameterFilter { "$LiteralPath" -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe") }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://adk.invalid/adksetup" -and $OutFile -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe.partial") }
+            Should -Invoke -CommandName Get-AuthenticodeSignature -ModuleName OZO -Times 1 -Exactly -ParameterFilter { "$LiteralPath" -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe") }
             Should -Invoke -CommandName Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -like ((Get-OZOTestState).Temp + "\ozo-lab-*\adksetup.exe") }
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -eq $script:Parameters.WinAdkPath }
             Get-Content -LiteralPath $script:Parameters.WinAdkPath -Raw | Should -Be "https://adk.invalid/adksetup"
@@ -818,6 +860,115 @@ Describe "ozo-lab-implement-prerequisites" {
             $Created[0].Owner | Should -Be "S-1-5-32-544"
             # Twice: when Administrators becomes the owner of everything in it, and when the operator's read access is added (D20); the old script also restricted it with Set-Acl after creating it
             Should -Invoke -CommandName Set-Acl -Times 2 -Exactly -ParameterFilter { $LiteralPath -like ($script:LabPath + ".*.partial") }
+        }
+        It "creates only the staging folder with any missing parent folders, and the temporary folder and Mount in folders that exist (1.0.1)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -like ($script:LabPath + ".*.partial") -and $_.CreateParents -eq $true }).Count | Should -Be 1
+            @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -notlike ($script:LabPath + ".*.partial") -and $_.CreateParents -eq $true }).Count | Should -Be 0
+            @((Get-OZOTestState).NewDirectories | Where-Object { $_.Path -like ($script:LabPath + ".*.partial\Mount") }).Count | Should -Be 1
+        }
+        It "creates the missing parent folders of a -LabPath, as 1.0.0 did" {
+            $script:Parameters.LabPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "new\labs\ozo-lab"
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Test-Path -LiteralPath (Join-Path -Path $script:Parameters.LabPath -ChildPath "Builds\Windows Client") -PathType Container | Should -BeTrue
+        }
+        It "security: refuses to create the lab folder through a junction among its parent folders (New-OZODirectoryWithSecurity, 1.0.1)" {
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "linked"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                $script:Parameters.LabPath = Join-Path -Path $Link -ChildPath "ozo-lab"
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+                @(Get-ChildItem -LiteralPath $Target -Force).Count | Should -Be 0
+                $Run.ExitCode | Should -Be 1
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+        }
+        It "security: refuses a junction above -LabPath <Where> before downloading, naming the link and suggesting a drive letter (PaulBlart L1)" -ForEach @(
+            @{ Where = "as its parent"; Child = "ozo-lab" }
+            @{ Where = "above missing parent folders"; Child = "new\labs\ozo-lab" }
+        ) {
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "linked"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                $script:Parameters.LabPath = Join-Path -Path $Link -ChildPath $Child
+                $Run = Invoke-Run -Parameters $script:Parameters
+                (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+                (Get-Step $Run "LabResources").Message | Should -BeLike ("Refusing to create the lab folder '" + $script:Parameters.LabPath + "' through a link: '" + $Link + "' is a junction, symbolic link or mounted folder. *Choose a -LabPath on a drive letter with no links*")
+                (Get-Step $Run "LabResources").Message | Should -Not -Match "internet connection"
+                Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+                Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $OutFile -like "*ozo-lab.zip" }
+                @(Get-ChildItem -LiteralPath $Target -Force).Count | Should -Be 0
+                $Run.ExitCode | Should -Be 1
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+        }
+        It "refuses -LabPath before downloading when the folders above it can't be checked for links (PaulBlart L1)" {
+            Mock -CommandName Get-OZOReparsePoint -MockWith { throw "Injected access denied" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*': unable to check the folders above it for junctions, symbolic links and mounted folders (Injected access denied).*"
+            Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+        }
+        It "gives the link advice, not the internet advice, when a link appears above the staging folder during the download (PaulBlart L1)" {
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -notlike "*.partial") { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw (New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.UnauthorizedAccessException -ArgumentList "'C:\injected' became a junction, symbolic link or other reparse point while 'x' was being created."), "OZOFilesDirectoryLinked", ([System.Management.Automation.ErrorCategory]::SecurityError), "x") }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike "Refusing to create the lab folder '*' through a link: 'C:\injected' became a junction*Choose a -LabPath on a drive letter with no links*"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -like "*.partial" }
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "internet connection"
+            Test-Path -LiteralPath $script:LabPath | Should -BeFalse
+        }
+        It "gives the link advice, not 'remove the lab folder', when creating Mount in an existing lab folder is refused for a link (PaulBlart L1)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $OZOTestRealNewDirectory = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            # The variables have unusual names because the mock body finds variables by name through the script under test too, which has its own $Refusal
+            # Get a real refusal from OZOFiles, by creating a folder under a junction on the TestDrive, so the error ID has the form the module really uses ("OZOFilesParentIsLink,New-OZODirectoryWithSecurity"), not a bare ID
+            $Target = Join-Path -Path (Get-OZOTestState).Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path (Get-OZOTestState).Root -ChildPath "linked"
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                Try {
+                    $null = & $OZOTestRealNewDirectory -LiteralPath (Join-Path -Path $Link -ChildPath "Mount") -Security (New-OZOAdminOnlyDirectorySecurity) -Confirm:$false -ErrorAction Stop
+                    throw "New-OZODirectoryWithSecurity didn't refuse the junction"
+                } Catch {
+                    $OZOTestMountRefusal = $_
+                }
+                $OZOTestMountRefusal.FullyQualifiedErrorId | Should -BeExactly "OZOFilesParentIsLink,New-OZODirectoryWithSecurity"
+                Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $OZOTestRealNewDirectory -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw $OZOTestMountRefusal }
+                $Run = Invoke-Run -Parameters $script:Parameters
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+            (Get-Step $Run "LabResources").Status | Should -Be "Failed"
+            (Get-Step $Run "LabResources").Message | Should -BeLike ("Refusing to create the lab folder '*' through a link: '" + $Link + "' is a junction*Choose a -LabPath on a drive letter with no links*")
+            (Get-Step $Run "LabResources").Message | Should -Not -Match "after saving any files you changed"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
+        }
+        It "keeps the old advice for any other failure to create Mount in an existing lab folder" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Mount = Join-Path -Path $script:LabPath -ChildPath "Mount"
+            Remove-Item -LiteralPath $Mount
+            # Keep the real function, so the mock can pass every other folder to it; a module-qualified name would reach the mock again
+            $Real = Get-Command -Name New-OZODirectoryWithSecurity -Module OZOFiles -CommandType Function
+            Mock -CommandName New-OZODirectoryWithSecurity -MockWith { If ($LiteralPath -ne $Mount) { return (& $Real -LiteralPath $LiteralPath -Security $Security -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop) }; throw "Injected disk failure" }
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Message | Should -Match "Unable to update '.*' \(Injected disk failure\)\. Run this script again; if the error repeats, remove"
+            Should -Invoke -CommandName New-OZODirectoryWithSecurity -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Mount }
         }
         It "makes Administrators the owner of every item it copied, before moving the release into place (PaulBlart L2)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -977,7 +1128,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: fails, and doesn't move the release inside it, when the lab folder appears during the download (PaulBlart step 4 A)" {
             # The fake download also creates the lab folder, as another account could while the release downloads
-            Mock -CommandName Save-OZOLabDownload -MockWith {
+            Mock -CommandName Save-OZODownload -MockWith {
                 Set-Content -LiteralPath $OutFile -Value $Uri -NoNewline -Encoding Ascii
                 If ([String]$Uri -eq "https://zip.invalid/zipball") {
                     $null = New-Item -ItemType Directory -Path $script:LabPath
@@ -1104,7 +1255,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $script:Parameters.LabZipPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-lab.zip"
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LabResources").Status | Should -Be "Changed"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $OutFile -like ($script:Parameters.LabZipPath + "*") }
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $OutFile -like ($script:Parameters.LabZipPath + "*") }
             Should -Invoke -CommandName Expand-Archive -Times 1 -Exactly -ParameterFilter { $LiteralPath -like ((Get-OZOTestState).Temp + "\ozo-lab-*\ozo-lab.zip") }
             Should -Invoke -CommandName Expand-Archive -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:Parameters.LabZipPath }
             Get-Content -LiteralPath $script:Parameters.LabZipPath -Raw | Should -Be "https://zip.invalid/zipball"
@@ -1134,7 +1285,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Skipped"
             Test-Path -LiteralPath $script:LabPath | Should -BeFalse
             Should -Invoke -CommandName Invoke-RestMethod -Times 0 -Exactly
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly
         }
     }
 
@@ -1570,16 +1721,34 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "regression: asks for a progress bar on every download in an interactive session" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $true -and -not [String]::IsNullOrEmpty($Activity) }
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $true -and -not [String]::IsNullOrEmpty($Activity) }
         }
         It "regression: never asks for a progress bar under -NonInteractive" {
             (Get-OZOTestState).CommandLineArgs = [String[]]@("pwsh.dll", "-NonInteractive", "-File", "script.ps1")
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $false }
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $ShowProgress -eq $false }
         }
         It "doesn't log the progress" {
             $null = Invoke-Run -Parameters $script:Parameters
             ((Get-OZOTestLogMessage) -join " ") | Should -Not -Match " MB"
+        }
+    }
+
+    Describe "Downloads through Save-OZODownload (1.0.1)" {
+        BeforeEach {
+            $script:Parameters = New-OZOTestEnvironment -Mode Customization
+        }
+        It "sends this script's User-Agent, with its version, on every download" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.1" }
+        }
+        It "security: downloads only into its admin-only temporary folder or the lab folder's ISO folder, never into a Downloads folder (consolidation rule L4)" {
+            $null = Invoke-Run -Parameters $script:Parameters
+            $Temp = (Get-OZOTestState).Temp + "\ozo-lab-*"
+            $Iso = $script:Parameters.LabPath + "\ISO\*"
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $OutFile -notlike $Temp -and $OutFile -notlike $Iso }
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $OutFile -like "*\Downloads\*" }
         }
     }
 
@@ -1599,7 +1768,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-OZOTestState).Acl = (New-OZOTestAdminOnlyAcl)
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/client" }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/client" }
         }
         It "regression: deletes a download whose hash doesn't match and leaves no partial file" {
             $script:Parameters.EvaluationISOs["server-evaluation.iso"].Sha256 = ("0" * 64)
@@ -1627,13 +1796,13 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Message | Should -Match "server-evaluation\.iso: the existing file has the SHA-256 hash"
             Get-Content -LiteralPath $Existing -Raw | Should -Be "tampered"
             # Only the first run downloaded it; the second neither downloaded nor deleted it
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
         }
         It "accepts an ISO already there that matches its pinned hash, without downloading it" {
             $null = Invoke-Run -Parameters $script:Parameters
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "EvaluationISOs").Status | Should -Be "Satisfied"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/server" }
         }
         It "regression: fails the step, and still writes the summary, when an ISO already there can't be read (Commela)" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1703,7 +1872,7 @@ Describe "ozo-lab-implement-prerequisites" {
             (Get-Step $Run "EvaluationISOs").Message | Should -Be "Downloaded client-evaluation.iso, server-evaluation.iso."
             Get-Content -LiteralPath $script:Alma -Raw | Should -Be "https://iso.invalid/alma"
             Get-Content -LiteralPath (Join-Path -Path $script:IsoDir -ChildPath "debian.iso") -Raw | Should -Be "https://iso.invalid/debian"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://archive.invalid/alma" }
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://archive.invalid/alma" }
             $Again = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Again "LinuxISOs").Status | Should -Be "Satisfied"
             (Get-Step $Again "LinuxISOs").Message | Should -Be ("The Linux ISOs are in '" + $script:IsoDir + "'.")
@@ -1718,7 +1887,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LinuxISOs").Status | Should -Be "Changed"
             Get-Content -LiteralPath $script:Alma -Raw | Should -Be "https://archive.invalid/alma"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/alma" }
+            Should -Invoke -CommandName Save-OZODownload -Times 1 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/alma" }
             @(Get-OZOTestLogMessage -Level Warning | Where-Object { $_ -like "Unable to download almalinux.iso from 'https://iso.invalid/alma' (*); trying the next address." }).Count | Should -Be 1
             @(Get-ChildItem -LiteralPath $script:IsoDir -Filter "*.partial").Count | Should -Be 0
         }
@@ -1744,7 +1913,7 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run = Invoke-Run -Parameters $script:Parameters
             (Get-Step $Run "LinuxISOs").Status | Should -Be "Failed"
             (Get-Step $Run "LinuxISOs").Message | Should -Match "x\.iso: no valid SHA-256 hash"
-            Should -Invoke -CommandName Save-OZOLabDownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/x" }
+            Should -Invoke -CommandName Save-OZODownload -Times 0 -Exactly -ParameterFilter { $Uri -eq "https://iso.invalid/x" }
         }
         It "regression: fails, without accepting it, when an ISO already there has no hash to check it with" {
             $null = Invoke-Run -Parameters $script:Parameters
@@ -1953,16 +2122,17 @@ Describe "ozo-lab-implement-prerequisites" {
                 $Run = Invoke-Run -Parameters @{ Installation = $true }
                 (Get-Step $Run "CustomISOs").Status | Should -Be "Satisfied"
                 (Get-Step $Run "CustomISOs").Message | Should -BeLike "The custom ISOs weren't checked, *"
-                Get-AllWarning | Should -BeLike ("Unable to check for the custom ISOs: '" + $script:Downloads + "', the Downloads folder of " + $script:OtherName + ", who is signed in to this desktop, doesn't exist, can't be read or is a link. * -CustomISOPaths.")
+                Get-AllWarning | Should -BeLike ("Unable to check for the custom ISOs: '" + $script:Downloads + "', the Downloads folder of " + $script:OtherName + ", who is signed in to this desktop, is a link. * -CustomISOPaths.")
                 Should -Invoke -CommandName Test-Path -Times 0 -Exactly -ParameterFilter { ("" + $PesterBoundParameters["LiteralPath"] + $PesterBoundParameters["Path"]) -like "*\desktop\*" }
                 $Run.ExitCode | Should -Be 0
             }
             It "only warns, and doesn't guess, when <Case>" -ForEach @(
                 @{ Case = "File Explorer runs as two accounts and -Member is given"; Setup = { (Get-OZOTestState).Explorers = $script:Explorers; $script:Extra.Member = $script:CurrentSid }; Reason = "File Explorer runs as more than one account" }
                 @{ Case = "File Explorer isn't running"; Setup = { (Get-OZOTestState).ExplorerMissing = $true }; Reason = "the script can't tell which account is signed in to the desktop" }
-                @{ Case = "the desktop account has no profile"; Setup = { (Get-OZOTestState).Profiles.Clear() }; Reason = "the script can't find the profile of " }
-                @{ Case = "the profile lookup fails"; Setup = { Mock -CommandName Get-CimInstance -MockWith { throw "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_UserProfile" } }; Reason = "the script can't find the profile of " }
-                @{ Case = "the desktop account has no Downloads folder"; Setup = { Remove-Item -LiteralPath $script:Downloads -Recurse }; Reason = "who is signed in to this desktop, doesn't exist, can't be read or is a link." }
+                @{ Case = "the desktop account has no profile"; Setup = { (Get-OZOTestState).Profiles.Clear() }; Reason = "the script can't find the profile or the Downloads folder of " }
+                @{ Case = "the profile lookup fails"; Setup = { Mock -CommandName Get-CimInstance -ModuleName OZO -MockWith { throw "Injected CIM failure" } -ParameterFilter { $ClassName -eq "Win32_UserProfile" } }; Reason = "the script can't find the profile or the Downloads folder of " }
+                @{ Case = "the desktop account has no Downloads folder"; Setup = { Remove-Item -LiteralPath $script:Downloads -Recurse }; Reason = "the script can't find the profile or the Downloads folder of " }
+                @{ Case = "the Downloads folder can't be checked for a link (1.0.1)"; Setup = { Mock -CommandName Get-OZOUserDownloadsPath -MockWith { throw (New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.IO.IOException -ArgumentList "Injected"), "OZODownloadsPathUnchecked", ([System.Management.Automation.ErrorCategory]::ReadError), (Join-Path -Path (Get-OZOTestState).Root -ChildPath "desktop\Downloads")) } }; Reason = "\desktop\Downloads', the Downloads folder of * who is signed in to this desktop, can't be checked for a link." }
             ) {
                 # The running account's Downloads folder has no ISOs, so a guess would warn about missing ones
                 $script:Extra = @{ Installation = $true }
@@ -1987,7 +2157,7 @@ Describe "ozo-lab-implement-prerequisites" {
                 $Run = Invoke-Run -Parameters @{ Installation = $true; CustomISOPaths = $Path; Member = $script:CurrentSid }
                 (Get-Step $Run "CustomISOs").Message | Should -Be "The custom ISOs are present."
                 Get-AllWarning | Should -BeNullOrEmpty
-                Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -or $ClassName -eq "Win32_UserProfile" }
+                Should -Invoke -CommandName Get-CimInstance -ModuleName OZO -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_Process" -or $ClassName -eq "Win32_UserProfile" }
             }
         }
     }
@@ -2210,6 +2380,34 @@ Describe "OZOLabPrerequisites static methods" {
             $script:Class::GetExitCode(@($Statuses | ForEach-Object { [PSCustomObject]@{ Status = $_ } })) | Should -Be $Expected
         }
     }
+    Describe "TestLinkRefusal (PaulBlart L1)" {
+        It "recognises OZOFiles' real refusal, also when wrapped, and nothing that only starts like it" {
+            $Target = Join-Path -Path $TestDrive -ChildPath ("elsewhere-" + [Guid]::NewGuid().Guid)
+            $null = New-Item -ItemType Directory -Path $Target
+            $Link = Join-Path -Path $TestDrive -ChildPath ("linked-" + [Guid]::NewGuid().Guid)
+            $null = New-Item -ItemType Junction -Path $Link -Target $Target
+            Try {
+                Try {
+                    $null = New-OZODirectoryWithSecurity -LiteralPath (Join-Path -Path $Link -ChildPath "new") -Security (New-OZOAdminOnlyDirectorySecurity) -Confirm:$false -ErrorAction Stop
+                    throw "New-OZODirectoryWithSecurity didn't refuse the junction"
+                } Catch {
+                    $Refusal = $_
+                }
+            } Finally {
+                [System.IO.Directory]::Delete($Link)
+            }
+            $Refusal.FullyQualifiedErrorId | Should -BeExactly "OZOFilesParentIsLink,New-OZODirectoryWithSecurity"
+            $script:Class::TestLinkRefusal($Refusal) | Should -BeTrue
+            # Wrapped, as an error thrown through a class method can be
+            $Wrapped = New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.Management.Automation.RuntimeException -ArgumentList "wrapped", $Refusal.Exception, $Refusal), "MethodException", ([System.Management.Automation.ErrorCategory]::NotSpecified), $null
+            $script:Class::TestLinkRefusal($Wrapped) | Should -BeTrue
+            # IDs that only start like the module's are not link refusals
+            ForEach ($Id in @("OZOFilesParentIsLinkage,New-OZODirectoryWithSecurity", "OZOFilesDirectoryLinkedX", "SomethingElse")) {
+                $Other = New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.IO.IOException -ArgumentList "other"), $Id, ([System.Management.Automation.ErrorCategory]::NotSpecified), $null
+                $script:Class::TestLinkRefusal($Other) | Should -BeFalse -Because $Id
+            }
+        }
+    }
     Describe "GetHashMessage" {
         It "shows <Length> bytes as <Expected>, whatever the culture" -ForEach @(
             @{ Length = 0; Expected = "0 KB)." }
@@ -2232,18 +2430,18 @@ Describe "OZOLabPrerequisites static methods" {
             $Message | Should -Be ("Checking the SHA-256 hash of the existing x.iso (" + $Expected)
         }
     }
-    Describe "Admin-only ACL" {
+    Describe "Admin-only ACL (the OZOFiles functions the script relies on)" {
         It "builds a protected ACL owned by Administrators with full control for Administrators and SYSTEM only" {
-            $Security = $script:Class::NewAdminOnlySecurity()
+            $Security = New-OZOAdminOnlyDirectorySecurity
             $Security.AreAccessRulesProtected | Should -BeTrue
             $Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be "S-1-5-32-544"
             $Rules = @($Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
             @($Rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) | Should -Be @("S-1-5-18", "S-1-5-32-544")
             ForEach ($Rule in $Rules) { "$($Rule.FileSystemRights)" | Should -Be "FullControl" }
-            $script:Class::TestAdminOnlyAcl($Security) | Should -BeTrue
+            Test-OZOAdminOnlyAcl -AclObject $Security | Should -BeTrue
         }
         It "gives both accounts full control of everything inside as well, so files created there aren't left with no permissions" {
-            $Rules = @($script:Class::NewAdminOnlySecurity().GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+            $Rules = @((New-OZOAdminOnlyDirectorySecurity).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
             $Rules.Count | Should -Be 2
             ForEach ($Rule in $Rules) {
                 # 3 is ContainerInherit and ObjectInherit; 0 is no propagation limit, so the entry applies to the folder and all the way down
@@ -2266,10 +2464,10 @@ Describe "OZOLabPrerequisites static methods" {
         }
         It "rejects an ACL that inherits or names another user" {
             $Inherits = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-            $script:Class::TestAdminOnlyAcl($Inherits) | Should -BeFalse
-            $Extra = $script:Class::NewAdminOnlySecurity()
+            Test-OZOAdminOnlyAcl -AclObject $Inherits | Should -BeFalse
+            $Extra = New-OZOAdminOnlyDirectorySecurity
             $Extra.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11"), "ReadAndExecute", "Allow"))
-            $script:Class::TestAdminOnlyAcl($Extra) | Should -BeFalse
+            Test-OZOAdminOnlyAcl -AclObject $Extra | Should -BeFalse
         }
     }
     Describe "Operator layout rights (D20)" {
@@ -2325,41 +2523,7 @@ Describe "OZOLabPrerequisites static methods" {
             $script:Class::GetIcaclsRemoval("C:\ozo-lab", $script:Sid) | Should -Be ('icacls "C:\ozo-lab" /remove:g *' + $script:Sid + ' /T /C')
         }
     }
-    Describe "Copy-OZOLabStream" {
-        BeforeAll {
-            # Load the function from the script into this scope, so Write-Progress can be mocked for it
-            $Definition = & {
-                . $script:ScriptUnderTest -Installation
-                ${function:Copy-OZOLabStream}
-            }
-            $null = New-Item -Path Function:\script:Copy-OZOLabStream -Value $Definition -Force
-        }
-        BeforeEach {
-            Mock -CommandName Write-Progress -MockWith { }
-            $script:Bytes = New-Object -TypeName Byte[] -ArgumentList (3MB + 17)
-            (New-Object -TypeName System.Random -ArgumentList 7).NextBytes($script:Bytes)
-        }
-        It "copies every byte and returns the count" {
-            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
-            $Out = New-Object -TypeName System.IO.MemoryStream
-            $Count = Copy-OZOLabStream -InputStream $In -OutputStream $Out -Length $script:Bytes.Length -Activity "Downloading x" -ShowProgress
-            $Count | Should -Be $script:Bytes.Length
-            [Convert]::ToBase64String($Out.ToArray()) | Should -Be ([Convert]::ToBase64String($script:Bytes))
-        }
-        It "regression: shows a throttled progress bar and completes it" {
-            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
-            $null = Copy-OZOLabStream -InputStream $In -OutputStream (New-Object -TypeName System.IO.MemoryStream) -Length $script:Bytes.Length -Activity "Downloading x" -ShowProgress
-            Should -Invoke -CommandName Write-Progress -Times 1 -Exactly -ParameterFilter { $Completed -eq $true -and $Activity -eq "Downloading x" }
-            # Four blocks in well under half a second: one update, not four
-            Should -Invoke -CommandName Write-Progress -Times 1 -Exactly -ParameterFilter { $Completed -ne $true -and $PercentComplete -ge 0 }
-        }
-        It "writes no progress at all without -ShowProgress" {
-            $In = New-Object -TypeName System.IO.MemoryStream -ArgumentList (, $script:Bytes)
-            $null = Copy-OZOLabStream -InputStream $In -OutputStream (New-Object -TypeName System.IO.MemoryStream) -Length $script:Bytes.Length
-            Should -Invoke -CommandName Write-Progress -Times 0 -Exactly
-        }
-    }
-    Describe "NewDirectoryWithSecurity" {
+    Describe "Creating admin-only folders (the OZOFiles function the script relies on)" {
         BeforeAll {
             # Get-DirectoryAcl function; reads a real ACL, because Get-Acl is mocked in this file
             Function Get-DirectoryAcl {
@@ -2385,7 +2549,7 @@ Describe "OZOLabPrerequisites static methods" {
         }
         It "creates the folder with the given ACL already in place (PaulBlart step 4 D)" {
             $Path = Join-Path -Path $TestDrive -ChildPath ("secure-" + [Guid]::NewGuid().Guid)
-            $script:Class::NewDirectoryWithSecurity($Path, (New-UserOnlySecurity))
+            $null = New-OZODirectoryWithSecurity -LiteralPath $Path -Security (New-UserOnlySecurity) -Confirm:$false
             $Acl = Get-DirectoryAcl -Path $Path
             $Acl.AreAccessRulesProtected | Should -BeTrue
             $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
@@ -2397,8 +2561,15 @@ Describe "OZOLabPrerequisites static methods" {
         ) {
             $Path = Join-Path -Path $TestDrive -ChildPath ("existing-" + [Guid]::NewGuid().Guid)
             $null = New-Item -ItemType $ItemType -Path $Path
-            { $script:Class::NewDirectoryWithSecurity($Path, (New-UserOnlySecurity)) } | Should -Throw "*already exists*"
+            { New-OZODirectoryWithSecurity -LiteralPath $Path -Security (New-UserOnlySecurity) -Confirm:$false -ErrorAction Stop } | Should -Throw "*already exists*"
             Test-Path -LiteralPath $Path | Should -BeTrue
+        }
+        It "creates missing parent folders only with -CreateParents, as the script asks for the staging folder" {
+            $Path = Join-Path -Path $TestDrive -ChildPath ("parent-" + [Guid]::NewGuid().Guid + "\child")
+            { New-OZODirectoryWithSecurity -LiteralPath $Path -Security (New-UserOnlySecurity) -Confirm:$false -ErrorAction Stop } | Should -Throw
+            Test-Path -LiteralPath $Path | Should -BeFalse
+            $null = New-OZODirectoryWithSecurity -LiteralPath $Path -Security (New-UserOnlySecurity) -CreateParents -Confirm:$false -ErrorAction Stop
+            Test-Path -LiteralPath $Path -PathType Container | Should -BeTrue
         }
     }
 }

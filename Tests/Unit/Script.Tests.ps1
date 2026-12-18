@@ -48,31 +48,35 @@ Describe "Script file" {
     It "spells every return keyword in lowercase" {
         @($script:Tokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Return -and $_.Text -cne "return" }).Count | Should -Be 0
     }
-    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.9.1 and OZOLogger 1.2.1" {
+    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1" {
         $Requirements = $script:Ast.ScriptRequirements
         $Requirements.IsElevationRequired | Should -BeTrue
         $Requirements.RequiredPSVersion | Should -Be ([Version]"5.1")
         $Modules = @{}
         ForEach ($Module in $Requirements.RequiredModules) { $Modules[$Module.Name] = $Module.Version }
-        $Modules["OZO"] | Should -Be ([Version]"1.9.1")
+        $Modules["OZO"] | Should -Be ([Version]"1.10.0")
+        $Modules["OZOFiles"] | Should -Be ([Version]"1.3.0")
         $Modules["OZOLogger"] | Should -Be ([Version]"1.2.1")
     }
     It "sets strict mode" {
         $script:Text | Should -Match '(?m)^Set-StrictMode -Version Latest'
     }
     It "passes -ErrorAction Stop to every call that a Try block must catch" {
-        $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Save-OZOLabDownload", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-AuthenticodeSignature", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer")
-        # The pending-restart key check is the one deliberate exception: it only warns, so an unreadable key counts as absent
-        # The local-group check is another: "not found" there means "not a local group"
-        $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-Item -LiteralPath `$Key *" -and $_.Extent.Text -notlike "Get-LocalGroup -SID `$Sid -ErrorAction SilentlyContinue" })
+        $Names = @("Get-WindowsOptionalFeature", "Enable-WindowsOptionalFeature", "Get-WindowsFeature", "Install-WindowsFeature", "Get-LocalGroup", "Add-LocalGroupMember", "Get-Service", "Get-CimInstance", "Invoke-CimMethod", "Get-VMSwitch", "New-VMSwitch", "Get-NetAdapter", "Get-NetIPAddress", "New-NetIPAddress", "Get-NetNat", "New-NetNat", "Invoke-RestMethod", "Save-OZODownload", "Expand-Archive", "Copy-Item", "Move-Item", "Start-Process", "Get-Item", "Get-Acl", "Set-Acl", "New-Item", "Get-FileHash", "Restart-Computer", "Test-OZOMicrosoftSignature", "Get-OZOUserDownloadsPath", "New-OZODirectoryWithSecurity", "Get-OZOPendingReboot")
+        # The local-group check is the one deliberate exception: "not found" there means "not a local group"
+        $Calls = @(Get-OZOTestCall -Name $Names | Where-Object { $_.Extent.Text -notlike "Get-LocalGroup -SID `$Sid -ErrorAction SilentlyContinue" })
         $Calls.Count | Should -BeGreaterThan 30
+        # Each module function that the script calls inside a Try block is among them
+        ForEach ($Name in @("Test-OZOMicrosoftSignature", "Get-OZOUserDownloadsPath", "New-OZODirectoryWithSecurity", "Get-OZOPendingReboot", "Save-OZODownload")) {
+            @($Calls | Where-Object { $_.GetCommandName() -eq $Name }).Count | Should -BeGreaterThan 0 -Because $Name
+        }
         ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "ErrorAction" | Should -Be "Stop" -Because $Call.Extent.Text
         }
     }
     It "passes -Confirm:`$false to every state-changing call, which runs only after the script's own ShouldProcess" {
         # Start-Process is left out, because it has no -Confirm in Windows PowerShell 5.1
-        $Calls = @(Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer"))
+        $Calls = @(Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer", "New-OZODirectoryWithSecurity"))
         # An empty match would make the loop below pass without checking anything
         $Calls.Count | Should -BeGreaterThan 0
         ForEach ($Call in $Calls) {
@@ -108,9 +112,31 @@ Describe "Script file" {
     It "reads the real command line to detect -NonInteractive, which Get-OZOUserInteractive misses" {
         $script:Text | Should -Match ([Regex]::Escape('[Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())'))
     }
-    It "regression: downloads with Save-OZOLabDownload, never Invoke-WebRequest, whose own progress bar slows Windows PowerShell 5.1" {
+    It "regression: downloads with Save-OZODownload, never Invoke-WebRequest, whose own progress bar slows Windows PowerShell 5.1" {
         @(Get-OZOTestCall -Name "Invoke-WebRequest").Count | Should -Be 0
-        @(Get-OZOTestCall -Name "Save-OZOLabDownload").Count | Should -BeGreaterThan 0
+        @(Get-OZOTestCall -Name "Save-OZODownload").Count | Should -BeGreaterThan 0
+    }
+    It "uses the shared OZO and OZOFiles functions, and no longer defines its own copies (1.0.1)" {
+        # The local copies that the modules replace, as functions or class methods
+        ForEach ($Name in @("Copy-OZOLabStream", "New-OZOLabHttpClient", "Save-OZOLabDownload")) {
+            @($script:Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name }, $true)).Count | Should -Be 0 -Because $Name
+        }
+        ForEach ($Name in @("GetDesktopSids", "TestSidFormat", "GetAccountName", "GetProfilePath", "NewAdminOnlySecurity", "NewDirectoryWithSecurity", "TestAdminOnlyAcl", "TestPendingRestartKey")) {
+            @($script:Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionMemberAst] -and $Node.Name -eq $Name }, $true)).Count | Should -Be 0 -Because $Name
+        }
+        ForEach ($Name in @("Get-OZODesktopUserSid", "Resolve-OZOAccountName", "Get-OZOUserDownloadsPath", "Test-OZOMicrosoftSignature", "Save-OZODownload", "Get-OZOPendingReboot", "New-OZOAdminOnlyDirectorySecurity", "New-OZODirectoryWithSecurity", "Test-OZOAdminOnlyAcl")) {
+            @(Get-OZOTestCall -Name $Name).Count | Should -BeGreaterThan 0 -Because $Name
+        }
+        # Get-AuthenticodeSignature is only called through Test-OZOMicrosoftSignature now
+        @(Get-OZOTestCall -Name "Get-AuthenticodeSignature").Count | Should -Be 0
+    }
+    It "sends a User-Agent that names this script and its version (PSScriptInfo)" {
+        $Version = [Regex]::Match($script:Text, '(?m)^\s*\.VERSION (\S+)').Groups[1].Value
+        $Version | Should -Not -BeNullOrEmpty
+        $script:Text | Should -Match ([Regex]::Escape('Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/' + $Version + '"'))
+        ForEach ($Call in @(Get-OZOTestCall -Name "Save-OZODownload")) {
+            Get-OZOTestArgument -Call $Call -Parameter "UserAgent" | Should -Be '$this.UserAgent'
+        }
     }
     It "never uses Invoke-Expression or reads RestartRequired" {
         $script:Text | Should -Not -Match 'Invoke-Expression|\biex\b'
@@ -119,8 +145,8 @@ Describe "Script file" {
 }
 
 Describe "PSScriptInfo" {
-    It "has version 1.0.0 and its own GUID, not the old scripts' GUIDs" {
-        $script:Text | Should -Match '\.VERSION 1\.0\.0'
+    It "has version 1.0.1 and its own GUID, not the old scripts' GUIDs" {
+        $script:Text | Should -Match '\.VERSION 1\.0\.1'
         $script:Text | Should -Match '\.GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b'
         $script:Text | Should -Not -Match '2a8769c1-6be2-44f3-ae17-47b4138ea2fa|63ebd3a1-0d72-4090-9226-10db30d2e82f'
     }
@@ -138,7 +164,7 @@ Describe "PSScriptInfo" {
         $Field.Count | Should -Be 1
         $Field[0].Trim() | Should -BeExactly ".EXTERNALMODULEDEPENDENCIES"
         # Every module the script needs must then be in #Requires, which is where Publish-Script reads the dependencies from
-        @($script:Ast.ScriptRequirements.RequiredModules.Name | Sort-Object) | Should -Be @("OZO", "OZOLogger")
+        @($script:Ast.ScriptRequirements.RequiredModules.Name | Sort-Object) | Should -Be @("OZO", "OZOFiles", "OZOLogger")
     }
 }
 

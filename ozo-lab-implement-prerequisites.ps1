@@ -1,9 +1,9 @@
 #Requires -Version 5.1
-#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.9.1"},@{ModuleName="OZOLogger";ModuleVersion="1.2.1"}
+#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.10.0"},@{ModuleName="OZOFiles";ModuleVersion="1.3.0"},@{ModuleName="OZOLogger";ModuleVersion="1.2.1"}
 #Requires -RunAsAdministrator
 
 <#PSScriptInfo
-    .VERSION 1.0.0
+    .VERSION 1.0.1
     .GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b
     .AUTHOR Andy Lievertz <alievertz@onezeroone.dev>
     .COMPANYNAME One Zero One
@@ -121,7 +121,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO 1.9.1 and OZOLogger 1.2.1 modules. The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO module (1.10.0 or later), the OZOFiles module (1.3.0 or later) and the OZOLogger module (1.2.1 or later). The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -185,196 +185,6 @@ Param (
 # Use strict mode to catch uninitialized variables and missing properties
 Set-StrictMode -Version Latest
 
-# FUNCTIONS
-# Copy-OZOLabStream function
-Function Copy-OZOLabStream {
-    <#
-        .SYNOPSIS
-        Copies a download stream to a file stream, showing a throttled progress bar when asked.
-        .DESCRIPTION
-        Copies InputStream to OutputStream in 1 MB blocks. With -ShowProgress, it updates a Write-Progress bar at most twice a second, and completes it at the end; without it, it writes no progress at all. Progress is never logged.
-        .PARAMETER InputStream
-        Specifies the stream to read.
-        .PARAMETER OutputStream
-        Specifies the stream to write.
-        .PARAMETER Length
-        Specifies the expected length in bytes, or -1 when the server didn't send one.
-        .PARAMETER Activity
-        Specifies the progress bar's activity text.
-        .PARAMETER ShowProgress
-        Shows the progress bar.
-        .EXAMPLE
-        Copy-OZOLabStream -InputStream $In -OutputStream $Out -Length 1048576 -Activity "Downloading x.iso" -ShowProgress
-        Copies the stream and shows its progress.
-    #>
-
-    # Parameters
-    [CmdletBinding()]
-    [OutputType([Int64])]
-    Param (
-        [Parameter(Mandatory=$true)][System.IO.Stream]$InputStream,
-        [Parameter(Mandatory=$true)][System.IO.Stream]$OutputStream,
-        [Parameter(Mandatory=$false)][Int64]$Length = -1,
-        [Parameter(Mandatory=$false)][String]$Activity = "Downloading",
-        [Parameter(Mandatory=$false)][Switch]$ShowProgress
-    )
-    # Show the progress bar here even though the script hides Invoke-RestMethod's own (MAIN), and never show it without -ShowProgress
-    $ProgressPreference = "SilentlyContinue"
-    # Determine if progress is wanted
-    If ($ShowProgress -eq $true) {
-        # Progress is wanted; show it in this function only
-        $ProgressPreference = "Continue"
-    }
-    # Set up the buffer, the byte count and the clock that throttles the progress bar
-    [Byte[]] $Buffer = New-Object -TypeName Byte[] -ArgumentList 1048576
-    [Int64] $Total = 0
-    $Clock = [System.Diagnostics.Stopwatch]::StartNew()
-    [Int64] $Shown = -1000
-    # Read and write until the input stream ends
-    While (($Read = $InputStream.Read($Buffer,0,$Buffer.Length)) -gt 0) {
-        $OutputStream.Write($Buffer,0,$Read)
-        $Total += $Read
-        # Determine if progress is wanted and half a second has passed since the last update; updating on every block slows the download
-        If ($ShowProgress -eq $true -And ($Clock.ElapsedMilliseconds - $Shown) -ge 500) {
-            # Update the progress bar
-            $Shown = $Clock.ElapsedMilliseconds
-            # Determine if the length is known
-            If ($Length -gt 0) {
-                # Length is known; show the percentage
-                Write-Progress -Activity $Activity -Status ("{0:N0} of {1:N0} MB" -f [Math]::Floor($Total / 1MB),[Math]::Ceiling($Length / 1MB)) -PercentComplete ([Math]::Min(100,[Int32](($Total * 100) / $Length)))
-            } Else {
-                # Length is unknown; show the bytes so far
-                Write-Progress -Activity $Activity -Status ("{0:N0} MB" -f [Math]::Floor($Total / 1MB))
-            }
-        }
-    }
-    # Determine if progress is wanted
-    If ($ShowProgress -eq $true) {
-        # Complete the progress bar
-        Write-Progress -Activity $Activity -Completed
-    }
-    # Return the number of bytes copied
-    return $Total
-}
-
-# New-OZOLabHttpClient function
-Function New-OZOLabHttpClient {
-    <#
-        .SYNOPSIS
-        Creates the HttpClient that Save-OZOLabDownload uses.
-        .DESCRIPTION
-        The client doesn't follow redirects itself, so Save-OZOLabDownload can check that every hop is https. It has no timeout, because an evaluation ISO takes a long time, and sends a generic User-Agent, which the GitHub API needs.
-        .EXAMPLE
-        $Client = New-OZOLabHttpClient
-        Creates the client.
-    #>
-
-    # Parameters
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Creates an object in memory; changes nothing.')]
-    [CmdletBinding()]
-    [OutputType("System.Net.Http.HttpClient")]
-    Param ()
-    # Load System.Net.Http, which Windows PowerShell 5.1 doesn't load by default, and create the handler without automatic redirects
-    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
-    $Handler = New-Object -TypeName System.Net.Http.HttpClientHandler
-    $Handler.AllowAutoRedirect = $false
-    # Create the client; disposing it disposes the handler
-    $Client = New-Object -TypeName System.Net.Http.HttpClient -ArgumentList $Handler,$true
-    $Client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
-    $Client.DefaultRequestHeaders.UserAgent.ParseAdd("ozo-lab-implement-prerequisites/1.0.0")
-    # Return the client without unrolling it
-    return $Client
-}
-
-# Save-OZOLabDownload function
-Function Save-OZOLabDownload {
-    <#
-        .SYNOPSIS
-        Downloads a URI to a file, streaming it, with an optional progress bar.
-        .DESCRIPTION
-        Replaces Invoke-WebRequest -OutFile, whose own progress bar makes large downloads very slow in Windows PowerShell 5.1. It follows up to 10 redirects, and refuses any address, the first or a redirect, that isn't https. It sends a generic User-Agent (the GitHub API refuses requests without one), throws on an HTTP error, and replaces any file at OutFile.
-        .PARAMETER Uri
-        Specifies the URI to download.
-        .PARAMETER OutFile
-        Specifies the full path of the file to write.
-        .PARAMETER Activity
-        Specifies the progress bar's activity text.
-        .PARAMETER ShowProgress
-        Shows the progress bar.
-        .EXAMPLE
-        Save-OZOLabDownload -Uri "https://example.com/x.iso" -OutFile "C:\Temp\x.iso.partial" -ShowProgress
-        Downloads the file and shows its progress.
-    #>
-
-    # Parameters
-    [CmdletBinding()]
-    [OutputType([Void])]
-    Param (
-        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$Uri,
-        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$OutFile,
-        [Parameter(Mandatory=$false)][String]$Activity = "Downloading",
-        [Parameter(Mandatory=$false)][Switch]$ShowProgress
-    )
-    # Load System.Net.Http, which Windows PowerShell 5.1 doesn't load by default
-    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
-    # Create the client, which doesn't follow redirects itself, so each hop can be checked for https
-    $Client = New-OZOLabHttpClient
-    $Response = $null
-    $InputStream = $null
-    $OutputStream = $null
-    # Try to download; the finally block releases the connection and the file
-    Try {
-        # Follow at most 10 redirects by hand; every hop, the first included, must be https (PaulBlart F5)
-        [Uri] $Next = New-Object -TypeName System.Uri -ArgumentList $Uri
-        # Iterate over the hops until one isn't a redirect
-        For ([Int32] $Hop = 0; $true; $Hop++) {
-            # Determine if this hop isn't https
-            If ($Next.IsAbsoluteUri -eq $false -Or $Next.Scheme -ne "https") {
-                # Hop isn't https; throw
-                throw ("Refusing to download from '" + $Next.OriginalString + "', because it isn't an https address.")
-            }
-            # Read the headers first, so the body streams instead of loading into memory
-            $Response = $Client.GetAsync($Next,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-            [Int32] $Status = [Int32]$Response.StatusCode
-            # Determine if the response isn't a redirect with a location; then it is the download
-            If (@(301,302,303,307,308) -notcontains $Status -Or $null -eq $Response.Headers.Location) { break }
-            # Determine if there were too many redirects
-            If ($Hop -ge 10) {
-                # Too many redirects; throw
-                throw ("Too many redirects downloading '" + $Uri + "'.")
-            }
-            # Set the location that the redirect gives
-            [Uri] $Location = $Response.Headers.Location
-            # Determine if the location is relative; resolve it against this hop
-            If ($Location.IsAbsoluteUri -eq $false) { $Location = New-Object -TypeName System.Uri -ArgumentList $Next,$Location }
-            # Release the redirect response and follow the location
-            $Next = $Location
-            $Response.Dispose()
-            $Response = $null
-        }
-        # Throw if the server returned an HTTP error
-        $null = $Response.EnsureSuccessStatusCode()
-        # Set the length, or -1 when the server didn't send one
-        [Int64] $Length = -1
-        # Determine if the server sent a length
-        If ($null -ne $Response.Content.Headers.ContentLength) {
-            # Length is known
-            $Length = [Int64]$Response.Content.Headers.ContentLength
-        }
-        # Open the streams and copy
-        $InputStream = $Response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        $OutputStream = New-Object -TypeName System.IO.FileStream -ArgumentList $OutFile,([System.IO.FileMode]::Create),([System.IO.FileAccess]::Write),([System.IO.FileShare]::None)
-        $null = Copy-OZOLabStream -InputStream $InputStream -OutputStream $OutputStream -Length $Length -Activity $Activity -ShowProgress:$ShowProgress
-        # Success
-    } Finally {
-        # Iterate over the file, the stream, the response and the client; release each
-        ForEach ($Disposable in @($OutputStream,$InputStream,$Response,$Client)) {
-            # Determine if there is something to release
-            If ($null -ne $Disposable) { $Disposable.Dispose() }
-        }
-    }
-}
-
 # CLASSES
 # OZOLabPrerequisites class
 Class OZOLabPrerequisites {
@@ -412,6 +222,8 @@ Class OZOLabPrerequisites {
     Hidden [String] $LegacySwitchName = "OZO AD Lab NAT"
     Hidden [String] $RerunCommand = $null
     Hidden [String] $TempDirectory = $null
+    # The User-Agent header that downloads send; the GitHub API refuses requests without one, and it names only this script and its version
+    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.1"
     # PROPERTIES: Hidden String Lists
     Hidden [System.Collections.Generic.List[String]] $MissingISOLabs = @()
     # PROPERTIES: Booleans
@@ -563,12 +375,12 @@ Class OZOLabPrerequisites {
             $this.TargetName = $Account.Name
             $this.TargetIsCurrent = ($Account.Sid -eq $this.CurrentUserSid)
         } Else {
-            # No account given; find the desktop account, in case an administrator elevated for a standard user (over the shoulder)
-            [String[]] $DesktopSids = $this.GetDesktopSids()
+            # No account given; find the desktop account, in case an administrator elevated for a standard user (over the shoulder); the module function returns none when it can't tell, and never guesses
+            [String[]] $DesktopSids = @(Get-OZODesktopUserSid)
             # Determine if File Explorer runs as more than one account in this session; then the desktop account is unknown, so refuse (the human, 2026-12-07, PaulBlart F3)
             If ($DesktopSids.Count -gt 1) {
                 # Several accounts; record the failure naming each, and return false
-                $this.AddResult("Environment","Failed",("File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [OZOLabPrerequisites]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell which account is signed in to the desktop. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again; or name the account with -Member."))
+                $this.AddResult("Environment","Failed",("File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { (Resolve-OZOAccountName -Sid $_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell which account is signed in to the desktop. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again; or name the account with -Member."))
                 return $false
             }
             [String] $Desktop = ""
@@ -578,48 +390,12 @@ Class OZOLabPrerequisites {
             If ([String]::IsNullOrEmpty($Desktop) -eq $false -And $Desktop -ne $this.CurrentUserSid) {
                 # Desktop account differs; keep it, to offer it in the LocalGroup step
                 $this.DesktopSid = $Desktop
-                $this.DesktopName = [OZOLabPrerequisites]::GetAccountName($Desktop)
+                $this.DesktopName = (Resolve-OZOAccountName -Sid $Desktop)
             }
         }
         # Environment validates; record it and return true
         $this.AddResult("Environment","Satisfied","Interactive Administrator session.")
         return $true
-    }
-    # METHODS: TestSidFormat static method
-    static [Boolean] TestSidFormat([String]$Sid) {
-        # Return whether the text is a SID made only of S-1- and digits and hyphens
-        return ($Sid -match '^S-1-[0-9-]+$')
-    }
-    # METHODS: GetDesktopSids method
-    Hidden [String[]] GetDesktopSids() {
-        # Set up the list of SIDs
-        [System.Collections.Generic.List[String]] $Sids = @()
-        # Try to read the owner SIDs of the Windows File Explorer processes in this session; only $Env:SystemRoot\explorer.exe counts, so a program named explorer.exe elsewhere can't pose as the desktop; never guess the desktop account
-        Try {
-            # Get this session's explorer.exe processes
-            [Int32] $SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-            [String] $ExplorerPath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe")
-            # Iterate over them
-            ForEach ($Explorer in @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)) {
-                # Determine if the process isn't Windows' own explorer.exe; skip it
-                If ([String]::IsNullOrEmpty([String]$Explorer.ExecutablePath) -eq $true -Or [String]::Equals([String]$Explorer.ExecutablePath,$ExplorerPath,[System.StringComparison]::OrdinalIgnoreCase) -eq $false) { continue }
-                # Read the process's owner; turn off -WhatIf and -Confirm, because this changes nothing and -WhatIf must find the same account as a real run
-                $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -WhatIf:$false -Confirm:$false -ErrorAction Stop
-                # Determine if the owner couldn't be read; then the desktop account is unknown
-                If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [OZOLabPrerequisites]::TestSidFormat([String]$Owner.Sid) -eq $false) {
-                    # Owner couldn't be read; return no SIDs
-                    return [String[]]@()
-                }
-                # Determine if this owner is new; keep each owner once
-                If ($Sids -notcontains [String]$Owner.Sid) { $Sids.Add([String]$Owner.Sid) }
-            }
-            # Success
-        } Catch {
-            # Failure; the desktop account is unknown
-            return [String[]]@()
-        }
-        # Return the owners
-        return $Sids.ToArray()
     }
     # METHODS: ResolveAccount static method
     static [PSCustomObject] ResolveAccount([String]$Account,[String]$ComputerName) {
@@ -709,17 +485,6 @@ Class OZOLabPrerequisites {
         # SID is neither; return an empty string, because domain and Microsoft Entra ID groups can't be detected here
         return ""
     }
-    # METHODS: GetAccountName static method
-    static [String] GetAccountName([String]$Sid) {
-        # Try to translate the SID to an account name
-        Try {
-            # Success; return the account name
-            return (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid).Translate([System.Security.Principal.NTAccount]).Value
-        } Catch {
-            # Failure; return the SID itself
-            return $Sid
-        }
-    }
     # METHODS: GetRemovalCommand static method
     static [String] GetRemovalCommand([String]$GroupSid,[String]$AccountName,[String]$AccountSid) {
         # Set the member to the account name
@@ -804,7 +569,7 @@ Class OZOLabPrerequisites {
                         # Failure; advise enabling it manually
                         [String] $Advice = " Enable it manually, restart, and run this script again."
                         # Determine if Windows servicing has a restart pending; DISM refuses new changes then (0x800f082f)
-                        If ($this.TestPendingRestartKey() -eq $true) {
+                        If ($this.TestPendingRestart() -eq $true) {
                             # Restart is pending; advise restarting first
                             $Advice = " Windows has a restart pending from other updates: restart first, then run this script again."
                         }
@@ -1152,20 +917,12 @@ Class OZOLabPrerequisites {
     }
     # METHODS: TestAdkInstaller method
     Hidden [String] TestAdkInstaller([String]$Path) {
-        # Get the signature; Status is Valid only when the signature and its chain are trusted
-        $Signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
-        # Determine if the signature is not valid
-        If ([String]$Signature.Status -ne "Valid") {
-            # Signature is not valid; return the reason
-            return ("its Authenticode signature is " + [String]$Signature.Status + ".")
-        }
-        # Get the signer and issuer
-        [String] $Subject = $Signature.SignerCertificate.Subject
-        [String] $Issuer = $Signature.SignerCertificate.Issuer
-        # Determine if the signer or issuer is not Microsoft Corporation
-        If ($Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)' -Or $Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)' -Or $Issuer -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
-            # Signer is not Microsoft Corporation; return the reason
-            return ("it is signed by '" + $Subject + "', not Microsoft Corporation.")
+        # Check the signature; it must be Valid (the signature and its chain are trusted), signed by Microsoft Corporation (CN and O, read from the certificate's encoded names) and issued by a Microsoft Corporation certificate authority
+        $Check = Test-OZOMicrosoftSignature -Path $Path -ErrorAction Stop
+        # Determine if the signature isn't acceptable
+        If ([Boolean]$Check.Valid -eq $false) {
+            # Signature isn't acceptable; return the module's reason
+            return [String]$Check.Reason
         }
         # Get the product name; the old link now serves the Windows Driver Kit, which is also signed by Microsoft
         [String] $Product = (Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.ProductName
@@ -1260,9 +1017,23 @@ Class OZOLabPrerequisites {
                 }
                 # Success
             } Catch {
-                # Failure; record it
-                $this.AddResult($Step,"Failed",("Unable to update '" + $LabPath + "' (" + $_.Exception.Message + "). Run this script again; if the error repeats, remove '" + $LabPath + "' after saving any files you changed in Builds."))
+                # Determine if New-OZODirectoryWithSecurity refused to create Mount because a folder above it is a link
+                If ([OZOLabPrerequisites]::TestLinkRefusal($_) -eq $true) {
+                    # Link refused; record it with the advice for a link, because removing the lab folder wouldn't help
+                    $this.AddResult($Step,"Failed",[OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,$_.Exception.Message))
+                } Else {
+                    # Any other failure; record it
+                    $this.AddResult($Step,"Failed",("Unable to update '" + $LabPath + "' (" + $_.Exception.Message + "). Run this script again; if the error repeats, remove '" + $LabPath + "' after saving any files you changed in Builds."))
+                }
             }
+            return
+        }
+        # Check the folders above the new lab folder for links before downloading, so a refusal comes first and with the right advice; New-OZODirectoryWithSecurity checks again when it creates the folder, in case a link appears in between
+        [String] $LinkRefusal = $this.TestLabParentLinks($LabPath)
+        # Determine if the folders above the lab folder hold a link, or can't be checked
+        If ([String]::IsNullOrEmpty($LinkRefusal) -eq $false) {
+            # A link or an unreadable folder is in the way; record the failure and return
+            $this.AddResult($Step,"Failed",$LinkRefusal)
             return
         }
         # Determine if ShouldProcess confirms downloading the release
@@ -1303,8 +1074,8 @@ Class OZOLabPrerequisites {
                     # Archive is from another commit; throw
                     throw $Refusal
                 }
-                # Create the staging folder for administrators only, and copy the release into it
-                $this.NewSecureDirectory($Staging)
+                # Create the staging folder for administrators only, with any missing parent folders of a -LabPath, and copy the release into it
+                $this.NewSecureDirectory($Staging,$true)
                 $StagingCreated = $true
                 # Iterate over the release's top-level items; copy each into the staging folder
                 ForEach ($Item in @(Get-ChildItem -LiteralPath $Top[0].FullName -Force -ErrorAction Stop)) {
@@ -1348,8 +1119,14 @@ Class OZOLabPrerequisites {
                 $this.SaveOperatorCopy($ZipPath,[String]$this.Settings.LabZipPath,"OZO Lab release archive")
                 # Success
             } Catch {
-                # Failure; record it
-                $this.AddResult($Step,"Failed",("Unable to download or extract the OZO Lab release (" + $_.Exception.Message + "). Check your internet connection and run this script again."))
+                # Determine if New-OZODirectoryWithSecurity refused a link that appeared above the lab folder after the check before the download
+                If ([OZOLabPrerequisites]::TestLinkRefusal($_) -eq $true) {
+                    # Link refused; record it with the advice for a link
+                    $this.AddResult($Step,"Failed",[OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,$_.Exception.Message))
+                } Else {
+                    # Any other failure; record it
+                    $this.AddResult($Step,"Failed",("Unable to download or extract the OZO Lab release (" + $_.Exception.Message + "). Check your internet connection and run this script again."))
+                }
             } Finally {
                 # Determine if the staging folder is left over; it is this run's, so it is safe to remove
                 If ($StagingCreated -eq $true -And (Test-Path -LiteralPath $Staging) -eq $true) {
@@ -1500,14 +1277,14 @@ Class OZOLabPrerequisites {
                 # Determine if this operator isn't this run's
                 If ($Sid -ne $this.TargetSid) {
                     # Another operator; return the refusal naming both accounts
-                    [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+                    [String] $Name = (Resolve-OZOAccountName -Sid $Sid)
                     return ($Refusing + "it is set up for " + $Name + " (" + $Sid + "), but this run's account is " + $this.TargetName + " (" + $this.TargetSid + "); the lab folder has one operator. Run this script again with -Member " + [OZOLabPrerequisites]::QuoteArgument($Name) + ", or remove " + $Name + "'s permissions with: " + [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid) + " and run it again.")
                 }
             }
             # Iterate over the other accounts with permissions
             ForEach ($Sid in @($Extra.Keys)) {
                 # Set the account's name and the command that removes its permissions
-                [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+                [String] $Name = (Resolve-OZOAccountName -Sid $Sid)
                 [String] $Removal = [OZOLabPrerequisites]::GetIcaclsRemoval($LabPath,$Sid)
                 # Set what follows the removal command: icacls removes all of the account's permissions, and when it is this run's operator, the next run gives back the ones the layout needs
                 [String] $AfterRemoval = ""
@@ -1655,11 +1432,11 @@ Class OZOLabPrerequisites {
     Hidden [String[]] SetLabLayout([String]$Path,[String]$Sid,[Boolean]$Apply) {
         # Return the changes the operator layout (D20) still needs, and make them if Apply is true: Mount admin-only, the operator's read and list on the lab folder, and the operator's Modify in the Builds folders with OWNER RIGHTS limited to Modify
         [System.Collections.Generic.List[String]] $Changes = @()
-        [String] $Name = [OZOLabPrerequisites]::GetAccountName($Sid)
+        [String] $Name = (Resolve-OZOAccountName -Sid $Sid)
         # Set Mount; it comes first, so the operator's read access never reaches it
         [String] $Mount = Join-Path -Path $Path -ChildPath "Mount"
         # Determine if Mount exists and isn't admin-only with inheritance blocked
-        If ((Test-Path -LiteralPath $Mount -PathType Container) -eq $true -And [OZOLabPrerequisites]::TestAdminOnlyAcl((Get-Acl -LiteralPath $Mount -ErrorAction Stop)) -eq $false) {
+        If ((Test-Path -LiteralPath $Mount -PathType Container) -eq $true -And (Test-OZOAdminOnlyAcl -AclObject (Get-Acl -LiteralPath $Mount -ErrorAction Stop)) -eq $false) {
             # Mount isn't admin-only; determine if the change is to be made
             If ($Apply -eq $true) {
                 # Determine if Mount isn't empty; the new ACL would be written to everything in it, which may be a mounted image
@@ -1668,7 +1445,7 @@ Class OZOLabPrerequisites {
                     throw ("'" + $Mount + "' isn't empty; an ISO customization may be running or may have been interrupted. Let it finish, or empty Mount, and run this script again")
                 }
                 # Mount is empty; make it admin-only, owned by Administrators
-                Set-Acl -LiteralPath $Mount -AclObject ([OZOLabPrerequisites]::NewAdminOnlySecurity()) -Confirm:$false -ErrorAction Stop
+                Set-Acl -LiteralPath $Mount -AclObject (New-OZOAdminOnlyDirectorySecurity) -Confirm:$false -ErrorAction Stop
             }
             $Changes.Add("make Mount admin-only")
         }
@@ -1858,12 +1635,12 @@ Class OZOLabPrerequisites {
     Hidden [PSCustomObject] FindDownloads() {
         # Set up the result; the problem says why there's no folder to use
         $Downloads = [PSCustomObject]@{ Directory = ""; Problem = "" }
-        # Find the desktop account; ozo-lab-customize-isos and ozo-lab-create-vms use its Downloads folder too
-        [String[]] $DesktopSids = $this.GetDesktopSids()
+        # Find the desktop account; ozo-lab-customize-isos and ozo-lab-create-vms use its Downloads folder too, and find it with the same module function
+        [String[]] $DesktopSids = @(Get-OZODesktopUserSid)
         # Determine if there are several desktop accounts; never guess whose Downloads folder to use
         If ($DesktopSids.Count -gt 1) {
             # Several accounts; set the problem, naming each, and return
-            $Downloads.Problem = "File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [OZOLabPrerequisites]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell whose Downloads folder they're in."
+            $Downloads.Problem = "File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { (Resolve-OZOAccountName -Sid $_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell whose Downloads folder they're in."
             return $Downloads
         # ElseIf determine if no account was found
         } ElseIf ($DesktopSids.Count -eq 0) {
@@ -1877,54 +1654,41 @@ Class OZOLabPrerequisites {
             $Downloads.Directory = (Join-Path -Path $Env:UserProfile -ChildPath "Downloads")
             return $Downloads
         }
-        # Desktop account is another account; find its profile
-        [String] $AccountName = [OZOLabPrerequisites]::GetAccountName($DesktopSids[0])
-        [String] $ProfilePath = [OZOLabPrerequisites]::GetProfilePath($DesktopSids[0])
-        # Determine if the profile wasn't found
-        If ([String]::IsNullOrEmpty($ProfilePath) -eq $true) {
-            # Profile wasn't found; set the problem and return
-            $Downloads.Problem = "the script can't find the profile of " + $AccountName + ", who is signed in to this desktop."
-            return $Downloads
-        }
-        # Set the Downloads folder; treat it as unusable until checked
-        $Downloads.Directory = [System.IO.Path]::Combine($ProfilePath,"Downloads")
-        [Boolean] $Usable = $false
-        # Try to determine if it's a link; GetAttributes reads a link itself and never follows it, unlike Test-Path
+        # Desktop account is another account; get its name
+        [String] $AccountName = (Resolve-OZOAccountName -Sid $DesktopSids[0])
+        # Try to get its Downloads folder; the module function returns nothing when there's no profile or no Downloads folder, and refuses a folder that is a link, or can't be checked for one, with an error whose target is the folder; it never looks inside a refused folder, because a link in another account's profile could lead this elevated session to a network share (PaulBlart)
         Try {
-            $Usable = (([System.IO.File]::GetAttributes($Downloads.Directory) -band [System.IO.FileAttributes]::ReparsePoint) -eq 0)
+            $Downloads.Directory = [String](Get-OZOUserDownloadsPath -Sid $DesktopSids[0] -ErrorAction Stop)
             # Success
         } Catch {
-            # Failure; it doesn't exist or can't be read
-            $Usable = $false
+            # Failure; get the error's ID, without the function name that follows it
+            [String] $ErrorId = ([String]$_.FullyQualifiedErrorId -split ",")[0]
+            # Determine if the folder was refused as a link
+            If ($ErrorId -eq "OZODownloadsPathIsLink") {
+                # Folder is a link; set the problem, naming the folder, and return
+                $Downloads.Directory = ""
+                $Downloads.Problem = "'" + [String]$_.TargetObject + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop, is a link."
+                return $Downloads
+            # ElseIf determine if the folder was refused because it can't be checked for a link
+            } ElseIf ($ErrorId -eq "OZODownloadsPathUnchecked") {
+                # Folder can't be checked; set the problem, naming the folder, and return
+                $Downloads.Directory = ""
+                $Downloads.Problem = "'" + [String]$_.TargetObject + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop, can't be checked for a link."
+                return $Downloads
+            }
+            # Any other failure leaves the folder not found, and the problem below follows
+            $Downloads.Directory = ""
         }
-        # Determine if the Downloads folder can't be used
-        If ($Usable -eq $false) {
-            # Downloads folder can't be used; don't look inside, because a link in another account's profile could lead this elevated session to a network share (PaulBlart)
-            $Downloads.Problem = "'" + $Downloads.Directory + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop, doesn't exist, can't be read or is a link."
+        # Determine if the Downloads folder wasn't found
+        If ([String]::IsNullOrEmpty($Downloads.Directory) -eq $true) {
+            # Downloads folder wasn't found; set the problem and return
+            $Downloads.Problem = "the script can't find the profile or the Downloads folder of " + $AccountName + ", who is signed in to this desktop."
             return $Downloads
         }
         # Downloads folder can be used; log whose it is, and name it in the summary
         $this.DownloadsName = "the Downloads folder of " + $AccountName
         $this.ozoLogger.Write(("Looking for the custom ISOs in '" + $Downloads.Directory + "', the Downloads folder of " + $AccountName + ", who is signed in to this desktop."),"Information")
         return $Downloads
-    }
-    # METHODS: GetProfilePath static method
-    static [String] GetProfilePath([String]$Sid) {
-        # Try to find the account's profile; GetDesktopSids checked that the SID is safe in the filter
-        Try {
-            $UserProfiles = @(Get-CimInstance -ClassName Win32_UserProfile -Filter ("SID='" + $Sid + "'") -ErrorAction Stop)
-            # Determine if there's a profile
-            If ($UserProfiles.Count -gt 0) {
-                # There's a profile; return its path
-                return [String]$UserProfiles[0].LocalPath
-            }
-            # Success
-        } Catch {
-            # Failure; return an empty string, and the caller warns
-            return ""
-        }
-        # No profile; return an empty string, and the caller warns
-        return ""
     }
     # METHODS: StepCustomISOs method
     Hidden [Void] StepCustomISOs() {
@@ -2207,24 +1971,22 @@ Class OZOLabPrerequisites {
             # Restart is already pending; return
             return
         }
-        # Determine if Windows servicing or Windows Update reports a pending restart; warn only, because these machine-wide keys are set by unrelated servicing
-        If ($this.TestPendingRestartKey() -eq $true) {
+        # Determine if Windows servicing or Windows Update reports a pending restart; warn only, because these signals come from unrelated servicing
+        If ($this.TestPendingRestart() -eq $true) {
             # Restart is pending; warn
             $this.ozoLogger.Write("Windows reports a pending restart from other updates. If a later step misbehaves, restart and run this script again.","Warning")
         }
     }
-    # METHODS: TestPendingRestartKey method
-    Hidden [Boolean] TestPendingRestartKey() {
-        # Iterate over the Component Based Servicing and Windows Update pending-restart keys
-        ForEach ($Key in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending","HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired")) {
-            # Determine if the key exists; a key that can't be read counts as absent, because this check only warns
-            If ($null -ne (Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue)) {
-                # Key exists; return true
-                return $true
-            }
+    # METHODS: TestPendingRestart method
+    Hidden [Boolean] TestPendingRestart() {
+        # Try to ask Windows if a restart is pending; only the Component Based Servicing and Windows Update signals count, as in earlier versions, so a pending computer rename doesn't
+        Try {
+            # Return true if either signal reports a pending restart
+            return (@((Get-OZOPendingReboot -ErrorAction Stop).Signals | Where-Object { @("Component Based Servicing","Windows Update") -contains $_ }).Count -gt 0)
+        } Catch {
+            # Failure; count it as no restart, because this check only warns or chooses advice
+            return $false
         }
-        # No key exists; return false
-        return $false
     }
     # METHODS: OfferRestart method
     Hidden [Void] OfferRestart() {
@@ -2344,6 +2106,55 @@ Class OZOLabPrerequisites {
         # Every step is satisfied, changed, declined or skipped; return 0
         return 0
     }
+    # METHODS: TestLabParentLinks method
+    Hidden [String] TestLabParentLinks([String]$LabPath) {
+        # Try to check the nearest existing folder above the lab folder, and each folder above that, for junctions, symbolic links and mounted folders
+        Try {
+            # Set the parent of the lab folder's full path; .NET resolves a relative path against the process's folder, not PowerShell's
+            [String] $Parent = Split-Path -Path $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($LabPath) -Parent
+            # Iterate up to the nearest folder that exists; the staging folder is created with any missing parents
+            While ([String]::IsNullOrEmpty($Parent) -eq $false -And (Test-Path -LiteralPath $Parent -PathType Container) -eq $false) {
+                # Folder doesn't exist; move up to its parent
+                $Parent = Split-Path -Path $Parent -Parent
+            }
+            # Determine if no folder above the lab folder exists, such as a drive that isn't there; New-OZODirectoryWithSecurity reports that when it creates the folder
+            If ([String]::IsNullOrEmpty($Parent) -eq $true) {
+                # Nothing to check; return no refusal
+                return ""
+            }
+            # Get the first link at that folder or above it
+            [String[]] $Links = @(Get-OZOReparsePoint -LiteralPath $Parent -Ancestors -ErrorAction Stop | Select-Object -First 1)
+            # Determine if there is a link
+            If ($Links.Count -gt 0) {
+                # Link found; return the refusal naming it
+                return [OZOLabPrerequisites]::GetLinkRefusalMessage($LabPath,("'" + $Links[0] + "' is a junction, symbolic link or mounted folder"))
+            }
+            # Success; return no refusal
+            return ""
+        } Catch {
+            # Failure; return a refusal, because the script never creates the lab folder where it can't check for links
+            return ("Refusing to create the lab folder '" + $LabPath + "': unable to check the folders above it for junctions, symbolic links and mounted folders (" + $_.Exception.Message + "). Choose another -LabPath, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
+        }
+    }
+    # METHODS: TestLinkRefusal static method
+    static [Boolean] TestLinkRefusal([System.Management.Automation.ErrorRecord]$ErrorRecord) {
+        # Set the error IDs with which New-OZODirectoryWithSecurity refuses a link above, or in place of, a folder it creates
+        [String] $Pattern = '^OZOFiles(ParentIsLink|DirectoryLinked)(,|$)'
+        # Determine if the error record itself carries one of them
+        If ([String]$ErrorRecord.FullyQualifiedErrorId -match $Pattern) { return $true }
+        # Iterate over the exception and its inner exceptions; an error thrown through a class method can be wrapped
+        For ($Exception = $ErrorRecord.Exception; $null -ne $Exception; $Exception = $Exception.InnerException) {
+            # Determine if this exception carries an error record with one of the IDs
+            If ($Exception -is [System.Management.Automation.IContainsErrorRecord] -And [String]$Exception.ErrorRecord.FullyQualifiedErrorId -match $Pattern) { return $true }
+        }
+        # Neither carries one; return false
+        return $false
+    }
+    # METHODS: GetLinkRefusalMessage static method
+    static [String] GetLinkRefusalMessage([String]$LabPath,[String]$Reason) {
+        # Return the refusal; the folder can't be fixed by running again, only by choosing a path without the link
+        return ("Refusing to create the lab folder '" + $LabPath + "' through a link: " + $Reason.TrimEnd(".") + ". The script never creates the lab folder through a junction, symbolic link or mounted folder, because such a link could lead anywhere on the computer. Choose a -LabPath on a drive letter with no links, such as '" + (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab") + "', and run this script again.")
+    }
     # METHODS: GetHashMessage static method
     static [String] GetHashMessage([String]$What,[Int64]$Length) {
         # Set the culture that formats the size, so it reads the same on every computer
@@ -2430,22 +2241,6 @@ Class OZOLabPrerequisites {
         # Wrap the value in single quotes and return it
         return ("'" + $Quoted + "'")
     }
-    # METHODS: NewAdminOnlySecurity static method
-    static [System.Security.AccessControl.DirectorySecurity] NewAdminOnlySecurity() {
-        # Build a protected ACL owned by Administrators that gives Administrators and SYSTEM full control; set up the security object and the two SIDs
-        $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
-        $Administrators = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-32-544"
-        $System = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-18"
-        # Make Administrators the owner and block inheritance
-        $Security.SetOwner($Administrators)
-        $Security.SetAccessRuleProtection($true,$false)
-        # Iterate over Administrators and SYSTEM; give each full control
-        ForEach ($Sid in @($Administrators,$System)) {
-            $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $Sid,"FullControl","ContainerInherit,ObjectInherit","None","Allow"))
-        }
-        # Return
-        return $Security
-    }
     # METHODS: TestTrustedOwner static method
     static [Boolean] TestTrustedOwner([Object]$Acl) {
         # Return true when the owner is Administrators or SYSTEM
@@ -2462,33 +2257,20 @@ Class OZOLabPrerequisites {
             Set-Acl -LiteralPath $ItemPath -AclObject $Acl -Confirm:$false -ErrorAction Stop
         }
     }
-    # METHODS: TestAdminOnlyAcl static method
-    static [Boolean] TestAdminOnlyAcl([Object]$Acl) {
-        # Determine if inheritance is not blocked
-        If ([Boolean]$Acl.AreAccessRulesProtected -eq $false) {
-            # Inheritance isn't blocked; return false
-            return $false
-        }
-        # Iterate over the rules; determine if any names someone other than Administrators or SYSTEM
-        ForEach ($Rule in @($Acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))) {
-            # Determine if the rule names someone else
-            If (@("S-1-5-32-544","S-1-5-18") -notcontains $Rule.IdentityReference.Value) {
-                # Rule names someone else; return false
-                return $false
-            }
-        }
-        # Only Administrators and SYSTEM have access; return true
-        return $true
-    }
     # METHODS: NewSecureDirectory method
     Hidden [Void] NewSecureDirectory([String]$Path) {
-        # Create the folder with the admin-only ACL in one step, so it is never open to other accounts; it must not exist yet
-        [OZOLabPrerequisites]::NewDirectoryWithSecurity($Path,[OZOLabPrerequisites]::NewAdminOnlySecurity())
+        # Create the folder in a folder that exists
+        $this.NewSecureDirectory($Path,$false)
+    }
+    # METHODS: NewSecureDirectory method, with missing parent folders
+    Hidden [Void] NewSecureDirectory([String]$Path,[Boolean]$CreateParents) {
+        # Create the folder with the admin-only ACL in one step, so it is never open to other accounts; it must not exist yet, and the module function reads the ACL back and refuses a folder that a link leads to or that another account made first; with CreateParents, missing parent folders are created the same way, as earlier versions did
+        $null = New-OZODirectoryWithSecurity -LiteralPath $Path -Security (New-OZOAdminOnlyDirectorySecurity) -CreateParents:$CreateParents -Confirm:$false -ErrorAction Stop
         # Read the folder's owner and access control list
         $Acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
         [String] $Owner = [String]$Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
         # Determine if the folder isn't owned by Administrators, SYSTEM or the running account, or isn't admin-only; then another account created it first
-        If (([OZOLabPrerequisites]::TestTrustedOwner($Acl) -eq $false -And $Owner -ne $this.CurrentUserSid) -Or [OZOLabPrerequisites]::TestAdminOnlyAcl($Acl) -eq $false) {
+        If (([OZOLabPrerequisites]::TestTrustedOwner($Acl) -eq $false -And $Owner -ne $this.CurrentUserSid) -Or (Test-OZOAdminOnlyAcl -AclObject $Acl) -eq $false) {
             # Folder isn't this run's; throw
             throw ("'" + $Path + "' was created or changed by another account while this script was creating it.")
         }
@@ -2496,23 +2278,6 @@ Class OZOLabPrerequisites {
         If (@(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop).Count -gt 0) {
             # Folder was changed; throw
             throw ("'" + $Path + "' was changed by another process while it was being created.")
-        }
-    }
-    # METHODS: NewDirectoryWithSecurity static method
-    static [Void] NewDirectoryWithSecurity([String]$Path,[System.Security.AccessControl.DirectorySecurity]$Security) {
-        # Determine if the path already exists; the .NET methods return an existing folder without applying the ACL, so the folder must be new
-        If ([System.IO.Directory]::Exists($Path) -eq $true -Or [System.IO.File]::Exists($Path) -eq $true) {
-            # Path exists; throw
-            throw ("'" + $Path + "' already exists.")
-        }
-        # Determine if .NET Framework's CreateDirectory accepts an ACL (Windows PowerShell 5.1); .NET 6 and later moved that to FileSystemAclExtensions (PowerShell 7)
-        If ($null -ne [System.IO.Directory].GetMethod("CreateDirectory",[Type[]]@([String],[System.Security.AccessControl.DirectorySecurity]))) {
-            # .NET Framework; create the folder with its ACL
-            $null = [System.IO.Directory]::CreateDirectory($Path,$Security)
-        } Else {
-            # .NET 6 or later; look the type up by name, because a class resolves type literals when the script is parsed and .NET Framework doesn't have this one, then create the folder with its ACL
-            $Extensions = "System.IO.FileSystemAclExtensions" -as [Type]
-            $null = $Extensions::Create((New-Object -TypeName System.IO.DirectoryInfo -ArgumentList $Path),$Security)
         }
     }
     # METHODS: GetTempDirectory method
@@ -2602,8 +2367,8 @@ Class OZOLabPrerequisites {
         [String] $Partial = $Path + ".partial"
         # Try to download, check the hash and rename the file
         Try {
-            # Download to the .partial file, with a progress bar unless the session is non-interactive; the bar is never logged
-            Save-OZOLabDownload -Uri $Uri -OutFile $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial) -Activity ("Downloading " + (Split-Path -Path $Path -Leaf)) -ShowProgress:($this.NonInteractive -eq $false) -ErrorAction Stop
+            # Download to the .partial file, with a progress bar unless the session is non-interactive; the bar is never logged; the module function refuses any address, the first or a redirect, that isn't https, follows at most 10 redirects and streams the file; the folder is always the admin-only temporary folder or the ISO folder under the lab folder, never a user's Downloads folder
+            Save-OZODownload -Uri $Uri -OutFile $this.Cmdlet.GetUnresolvedProviderPathFromPSPath($Partial) -Activity ("Downloading " + (Split-Path -Path $Path -Leaf)) -ShowProgress:($this.NonInteractive -eq $false) -UserAgent $this.UserAgent -ErrorAction Stop
             # Determine if a hash is expected
             If ([String]::IsNullOrEmpty($Sha256) -eq $false) {
                 # Hash is expected; log and compute it
@@ -2644,7 +2409,7 @@ Class OZOLabPrerequisites {
 # MAIN
 # Determine if the script was run rather than dot-sourced; the tests dot-source it to load the class without changing anything
 If ($MyInvocation.InvocationName -ne ".") {
-    # Hide the cmdlets' own progress bars (Invoke-RestMethod, Expand-Archive), which slow Windows PowerShell 5.1; Copy-OZOLabStream shows its own, throttled, for the downloads
+    # Hide the cmdlets' own progress bars (Invoke-RestMethod, Expand-Archive), which slow Windows PowerShell 5.1; Save-OZODownload shows its own, throttled, for the downloads
     $ProgressPreference = "SilentlyContinue"
     # Collect the settings
     $Settings = @{
