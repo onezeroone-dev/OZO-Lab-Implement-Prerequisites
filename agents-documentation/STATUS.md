@@ -1,5 +1,9 @@
 # Status
 
+**Released: v1.0.1** (2026-12-18, PR #2, merge `35585cb`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.1),
+consolidation Phase 4. Not yet on the PowerShell Gallery when written: the
+human publishes with OZO-Publish-PowerShell 2.0.2, then the consultant verifies.
+
 Last handoff: 2026-12-16
 
 **Where it stands:** 1.0.1 on `development` (consolidation plan 1, Phase 2,

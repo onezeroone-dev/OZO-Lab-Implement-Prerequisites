@@ -1,5 +1,11 @@
 # Session log
 
+## 2026-12-18 (release v1.0.1, consolidation Phase 4)
+
+- Agents: consultant (merge-release; the human approved the draft).
+- Squash-merged `development` into `main` (PR #2, merge `35585cb`); release v1.0.1: https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.1. `development` rebuilt from `main`.
+- Next: the human publishes with OZO-Publish-PowerShell 2.0.2; the consultant verifies.
+
 Newest first. Use 3–6 lines per session.
 
 ## 2026-12-17 (Contesta: pre-publication re-run at `43cd7be`; green)
