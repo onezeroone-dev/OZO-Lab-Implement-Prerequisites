@@ -10,7 +10,7 @@ the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
 2 skipped (RQ4) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every
 mutant caught (LOG.md). Commela reviewed the CHANGELOG rows and D32.
 
-**Last release: v1.0.1** (2026-12-18, on the PowerShell Gallery, signed and
+**On the Gallery: v1.0.1** (2026-12-18, signed and
 verified). 1.0.0 before it. The Live set has never run.
 
 Part of the OZO Lab rework (decisions and release order:
