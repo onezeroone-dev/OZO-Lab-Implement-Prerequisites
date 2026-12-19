@@ -1,5 +1,26 @@
 # Session log
 
+## 2026-12-19 (Contesta: official rerun of 1.0.2 after Pshelly's fixes, green and sound)
+
+- Agents: Contesta. Scope: `Tests/Unit/Script.Tests.ps1` (Archive version check, new `-Confirm` model test, `NonInteractive\s+mode`, helpers in BeforeAll) and DECISIONS.md D32 *Tests added*. Code and tests not edited.
+- Official run, unelevated, all four documented commands: **496 passed, 2 skipped (RQ4 x2, as before), 0 failed on 7.6.11 and 5.1.26100.10248, each also `-NonInteractive`** (Pester 6.2.0), exit 0 each; PSSA 1.25.0 with the repo settings: 0. The 5.1 child ran Archive 1.0.1.0 (not skipped).
+- Mutants (copy outside the repo with sibling OZO and OZOFiles, fresh process each; repo hashes checked afterwards), **7 of 7 killed or flagged**: K1 1.0.1 line `-Confirm:$false` (3 Script.Tests: AST, 5.1 child, new test's 5.1 row); K2m `$global:ConfirmPreference = "Low"` in the model's method (new test, both rows); K2 the same in the real method before Expand-Archive, K2b with "Medium", K3 in MAIN (each 498 of 498: the leaked global breaks every later Pester call; not a targeted assertion, but red); V1 `BuggyArchive` 1.0.1.1 and V2 no `ARCHIVE=` line (5.1 row skipped naming the version, runner warns). Control C0 (no-op): 496/2/0.
+- Judged: skip, not fail, on another Archive is right (a newer all-users Archive is a valid host; the AST test and the double still catch a `-Confirm` on Expand-Archive). The model is faithful where it matters (same CmdletBinding, StrictMode, class method, real line, own script scope under `-Confirm`, premise asserted); it skips constructor/Run()/ShouldProcess, which can't change `$ConfirmPreference`, and no OZO module sets it (grep). Note: the 5.1 wrap was not reproduced in a short-path probe; `\s+` is harmless either way.
+
+## 2026-12-19 (Contesta: official audit of 1.0.2 working tree, green and sound)
+
+- Agents: Contesta. Scope: Pshelly's uncommitted 1.0.2 changes on `development` (v2.1.0 pin, D32 Expand-Archive fix, tests). Code and tests not edited.
+- Official run, unelevated, all four documented commands: **494 passed, 2 skipped (RQ4 x2, OZO 1.10.0 / OZOFiles 1.3.0 installed in Program Files), 0 failed on 7.6.11 and 5.1.26100.10248, each also `-NonInteractive`** (Pester 6.2.0, Archive 1.0.1.0 on 5.1, 1.2.7 on 7), exit 0; PSSA 1.25.0: 0. Pin checked: `gh api .../git/ref/tags/v2.1.0` gives commit `5cdc0b7`.
+- Mutants (in a copy of the tracked working-tree files outside the repo, fresh process each), **5 of 5 killed**: M1 commit SHA one digit off (1, Script.Tests); M2 URI back to v2.0.0 (1); M3 User-Agent 1.0.1 (2, full run); M4 the 1.0.1 line `-Confirm:$false` (131 of 496, exit 131, all three D32 tests; 7 child passes as expected); M5 abbreviated `-Conf:$false` (130: evades both AST tests, killed by the double and the 5.1 child).
+- Probe: global `$ConfirmPreference = 'Low'` makes Expand-Archive prompt on 5.1 and 7; a local one in a function or class method doesn't (D32 "Left as is" confirmed).
+- Fragile (Pshelly): the 5.1 child (`Script.Tests.ps1:93`) gets Program Files before System32 in its module path, so an all-users Gallery Archive there would replace 1.0.1.0 unnoticed; assert or report the child's Archive version. Missing, optional (Pshelly): a child test pinning that a local `$ConfirmPreference = 'Low'` (what the script's `-Confirm` sets) adds no Expand-Archive prompt.
+
+## 2026-12-18 (release v1.0.1, consolidation Phase 4)
+
+- Agents: consultant (merge-release; the human approved the draft).
+- Squash-merged `development` into `main` (PR #2, merge `35585cb`); release v1.0.1: https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.1. `development` rebuilt from `main`.
+- Next: the human publishes with OZO-Publish-PowerShell 2.0.2; the consultant verifies.
+
 Newest first. Use 3–6 lines per session.
 
 ## 2026-12-17 (Contesta: pre-publication re-run at `43cd7be`; green)

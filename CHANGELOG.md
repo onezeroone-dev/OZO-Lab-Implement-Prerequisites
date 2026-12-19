@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-19|1.0.2|Changed: `-Customization` downloads the OZO Lab release v2.1.0 by default, pinned to its commit `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`.|
+|2026-Dec-19|1.0.2|Fixed: in Windows PowerShell 5.1, `-Customization` no longer asks "Are you sure you want to perform this action?" ("Create Directory") for each folder while it extracts the OZO Lab release. The script's own confirmations and `-WhatIf` are unchanged. Run as the README shows, with or without `-Confirm`, extracting the release doesn't ask. It can still ask once, for the archive, if you've set `$ConfirmPreference` to `Medium` or `Low`, or run the script with `powershell.exe -File ... -Confirm`; in PowerShell 7 that prompt is new.|
+|2026-Dec-19|1.0.2|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.2`.|
 |2026-Dec-16|1.0.1|Changed: requires OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1. The script now uses the shared OZO and OZOFiles functions for the downloads, the desktop account and its *Downloads* folder, account names, admin-only folders and their permissions, the ADK installer's signature and the pending-restart check, instead of its own copies. Parameters, outputs and exit codes are unchanged.|
 |2026-Dec-16|1.0.1|Security: the ADK installer's signer and issuer are read from the certificate's own name fields, so a signer whose name only contains "O=Microsoft Corporation" inside another field is refused. The refusal names the issuer as well as the signer.|
 |2026-Dec-16|1.0.1|Changed: an ADK installer whose signature can't be read is refused ("Refused to run the downloaded installer: its Authenticode signature can't be read"), instead of being reported as a download or installation error. The step still fails.|

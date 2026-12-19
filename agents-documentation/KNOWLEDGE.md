@@ -59,9 +59,9 @@ They're in git history if needed.
 
 ## Architecture and key facts
 
-- Version 1.0.1. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
+- Version 1.0.2. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
   OZOLogger 1.2.1, `-RunAsAdministrator`
-  (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-16.
+  (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-19.
 - **Shared functions (1.0.1, consolidation Phase 2, D31):** downloads go
   through `Save-OZODownload` (User-Agent `ozo-lab-implement-prerequisites/<ver>`,
   the class's `UserAgent` property; bump it with `.VERSION`); the desktop
@@ -90,14 +90,15 @@ They're in git history if needed.
   `Test-OZOMicrosoftSignature` reads the encoded names. `Requires.Tests.ps1`
   runs a stubbed copy of the script in a 5.1 and a 7 `-File` child for the
   `#Requires` versions and the exit codes 0, 1 and 3010.
-- **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.0.0 tag's
-  full commit SHA, `fa926cf2b1cc5788b359ee3642ac100ddc12e09f` (pinned
-  2026-12-13; `# RELEASE STEP:` comment in the `Param` block). A non-hex
+- **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.1.0 tag's
+  full commit SHA, `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605` (pinned
+  2026-12-19 for 1.0.2; v2.0.0's `fa926cf` from 2026-12-13 to 1.0.1;
+  `# RELEASE STEP:` comment in the `Param` block). A non-hex
   value such as the old placeholder `SET-AT-RELEASE` still makes
   LabResources fail, on purpose (D13). For a new OZO-Lab release, change
   `-LabReleaseUri` and the SHA together, with their default assertions in
-  `Tests/Unit/Script.Tests.ps1`. **Verified** (reading; the SHA from
-  `git rev-parse v2.0.0^{commit}`).
+  `Tests/Unit/Script.Tests.ps1`. **Verified** (the consultant, 2026-12-19:
+  `gh api repos/onezeroone-dev/OZO-Lab/git/ref/tags/v2.1.0` returns that SHA).
 - **Downloads (D15):** the ADK installer, the release zip and the
   evaluation ISOs are downloaded as `.partial` files and renamed with
   `[System.IO.File]::Move`, which fails rather than nesting if a folder has
@@ -160,6 +161,14 @@ slow `Invoke-WebRequest`) are in
 to scan for control characters after a scripted edit is in the global
 `CLAUDE.md`. How they apply here:
 
+- **Never pass `-Confirm` to `Expand-Archive`, not even `-Confirm:$false`** (D32):
+  Windows PowerShell 5.1's Archive module then asks before creating each
+  folder. Without it, `Expand-Archive` can still ask once, for the zip, when
+  the global `$ConfirmPreference` is Medium or Low (D32, *Left as is*); a
+  normal elevated run never asks. `Script.Tests.ps1` runs the script's own `Expand-Archive` line in a
+  `-NonInteractive` 5.1 child, and the test double throws if `-Confirm` is
+  bound. General rule: `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`.
+  **Verified** 2026-12-19.
 - The ACL extension type is looked up at run time (`-as [Type]`), because
   Pshelly's first draft of D failed on 5.1 only. **Verified** 2026-12-05.
 - The Live AfterAll removes junctions non-recursively first, and the

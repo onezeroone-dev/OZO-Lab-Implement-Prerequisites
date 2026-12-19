@@ -454,8 +454,9 @@ Function Add-OZOTestMock {
         }
     }
     Mock -CommandName Invoke-RestMethod -MockWith { $global:OZOTestState.Release }
-    # Mock Expand-Archive; it creates the release folders under the destination
+    # Mock Expand-Archive; it creates the release folders under the destination, and fails like Windows PowerShell 5.1's when -Confirm is passed at all, which then asks before creating each folder, even with -Confirm:$false (D32)
     Mock -CommandName Expand-Archive -MockWith {
+        If ($PesterBoundParameters.ContainsKey("Confirm")) { throw "Fake Expand-Archive: -Confirm was passed, so Windows PowerShell 5.1's Expand-Archive would ask before creating each folder (D32)" }
         ForEach ($Folder in $global:OZOTestState.ArchiveFolders) {
             $Top = Join-Path -Path $DestinationPath -ChildPath $Folder
             $Items = @("Builds\Windows Client\OZO AD Lab", "Builds\Windows Server\OZO AD Lab", "Builds\AlmaLinux", "Builds\Debian", "WIM\Windows Client", "WIM\Windows Server", "ISO")

@@ -1260,6 +1260,12 @@ Describe "ozo-lab-implement-prerequisites" {
             Should -Invoke -CommandName Expand-Archive -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:Parameters.LabZipPath }
             Get-Content -LiteralPath $script:Parameters.LabZipPath -Raw | Should -Be "https://zip.invalid/zipball"
         }
+        It "regression: expands the archive without passing -Confirm, which makes Windows PowerShell 5.1's Expand-Archive ask before creating each folder (D32)" {
+            $Run = Invoke-Run -Parameters $script:Parameters
+            (Get-Step $Run "LabResources").Status | Should -Be "Changed"
+            Should -Invoke -CommandName Expand-Archive -Times 1 -Exactly
+            Should -Invoke -CommandName Expand-Archive -Times 0 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey("Confirm") }
+        }
         It "doesn't save a copy at -LabZipPath of a release it refused (D15)" {
             $script:Parameters.LabZipPath = Join-Path -Path (Get-OZOTestState).Root -ChildPath "ozo-lab.zip"
             (Get-OZOTestState).ArchiveFolders = @("onezeroone-dev-OZO-Lab-fedcba9")
@@ -1740,7 +1746,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "sends this script's User-Agent, with its version, on every download" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.1" }
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.2" }
         }
         It "security: downloads only into its admin-only temporary folder or the lab folder's ISO folder, never into a Downloads folder (consolidation rule L4)" {
             $null = Invoke-Run -Parameters $script:Parameters

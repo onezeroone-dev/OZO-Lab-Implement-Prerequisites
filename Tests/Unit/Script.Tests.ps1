@@ -28,6 +28,35 @@ BeforeAll {
         $Index = [Array]::IndexOf($Call.CommandElements, $Element)
         return $Call.CommandElements[$Index + 1].Extent.Text
     }
+    # New-OZOTestReleaseZip function; makes a small release archive with nested folders, like GitHub's zipball, with the real Expand-Archive's sibling Compress-Archive, and an empty folder to extract it to
+    Function New-OZOTestReleaseZip {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes files under the Pester TestDrive only.')]
+        Param ()
+        $Root = Join-Path -Path $TestDrive -ChildPath ("Expand-" + [Guid]::NewGuid().Guid.Substring(0, 8))
+        $Source = Join-Path -Path $Root -ChildPath "onezeroone-dev-OZO-Lab-0123abc"
+        $null = New-Item -ItemType Directory -Path (Join-Path -Path $Source -ChildPath "WIM\Windows Server") -Force
+        $null = New-Item -ItemType Directory -Path (Join-Path -Path $Source -ChildPath "Builds\Windows Client") -Force
+        Set-Content -LiteralPath (Join-Path -Path $Source -ChildPath "WIM\Windows Server\README.md") -Value "OZO Lab"
+        Set-Content -LiteralPath (Join-Path -Path $Source -ChildPath "Builds\Windows Client\Autounattend.xml") -Value "<unattend/>"
+        $Zip = Join-Path -Path $Root -ChildPath "ozo-lab.zip"
+        Compress-Archive -Path $Source -DestinationPath $Zip
+        $Extract = Join-Path -Path $Root -ChildPath "extract"
+        $null = New-Item -ItemType Directory -Path $Extract
+        [PSCustomObject]@{ Root = $Root; Zip = $Zip; Extract = $Extract }
+    }
+    # Invoke-OZOTestChild function; runs a script file in a -NonInteractive child, which makes any prompt fail at once, and returns its output and errors as one string
+    Function Invoke-OZOTestChild {
+        Param ([String]$Name, [String]$Exe, [String]$File, [String[]]$ArgumentList)
+        # Run it with the system modules only, so 5.1 loads its own Microsoft.PowerShell.Archive (powershell-pitfalls.md)
+        $Saved = [Environment]::GetEnvironmentVariable("PSModulePath", "Process")
+        Try {
+            If ($Name -like "Windows PowerShell*") { [Environment]::SetEnvironmentVariable("PSModulePath", (Join-Path -Path ([Environment]::SystemDirectory) -ChildPath "WindowsPowerShell\v1.0\Modules"), "Process") }
+            $ErrorActionPreference = "Continue"
+            @(& $Exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $File @ArgumentList 2>&1 | ForEach-Object { [String]$_ }) -join "`n"
+        } Finally {
+            [Environment]::SetEnvironmentVariable("PSModulePath", $Saved, "Process")
+        }
+    }
 }
 
 AfterAll {
@@ -75,13 +104,80 @@ Describe "Script file" {
         }
     }
     It "passes -Confirm:`$false to every state-changing call, which runs only after the script's own ShouldProcess" {
-        # Start-Process is left out, because it has no -Confirm in Windows PowerShell 5.1
-        $Calls = @(Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Expand-Archive", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer", "New-OZODirectoryWithSecurity"))
+        # Start-Process is left out, because it has no -Confirm in Windows PowerShell 5.1, and Expand-Archive, because a bound -Confirm makes 5.1's prompt for every folder (D32)
+        $Calls = @(Get-OZOTestCall -Name @("Add-LocalGroupMember", "New-VMSwitch", "New-NetIPAddress", "New-NetNat", "Copy-Item", "Move-Item", "Set-Acl", "New-Item", "Remove-Item", "Restart-Computer", "New-OZODirectoryWithSecurity"))
         # An empty match would make the loop below pass without checking anything
         $Calls.Count | Should -BeGreaterThan 0
         ForEach ($Call in $Calls) {
             Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -Be '$false' -Because $Call.Extent.Text
         }
+    }
+    It "regression: never passes -Confirm to Expand-Archive, which then asks before creating each folder in Windows PowerShell 5.1, even with -Confirm:`$false (D32)" {
+        $Calls = @(Get-OZOTestCall -Name @("Expand-Archive"))
+        $Calls.Count | Should -BeGreaterThan 0
+        ForEach ($Call in $Calls) {
+            Get-OZOTestArgument -Call $Call -Parameter "Confirm" | Should -BeNullOrEmpty -Because $Call.Extent.Text
+        }
+    }
+    It "regression: the script's Expand-Archive call extracts a release with folders, without a prompt, in a -NonInteractive <Name> child (D32)" -ForEach @(
+        @{ Name = "Windows PowerShell 5.1"; Exe = (Join-Path -Path ([Environment]::SystemDirectory) -ChildPath "WindowsPowerShell\v1.0\powershell.exe"); BuggyArchive = "1.0.1.0" }
+        @{ Name = "PowerShell 7"; Exe = @(Get-Command -Name pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.Source }) -join ""; BuggyArchive = "" }
+    ) {
+        # Determine if this PowerShell isn't installed
+        If ([String]::IsNullOrEmpty($Exe) -eq $true) { Set-ItResult -Skipped -Because ($Name + " isn't installed"); return }
+        $Release = New-OZOTestReleaseZip
+        # Write a child script that runs the script's own Expand-Archive call, word for word, with its two variables, then prints the version of Microsoft.PowerShell.Archive that ran it
+        $Calls = @(Get-OZOTestCall -Name @("Expand-Archive"))
+        $Calls.Count | Should -Be 1
+        $Child = Join-Path -Path $Release.Root -ChildPath "child.ps1"
+        [System.IO.File]::WriteAllText($Child, ("Param ([String]`$ZipPath, [String]`$Extract)`r`n`$ErrorActionPreference = 'Stop'`r`n" + $Calls[0].Extent.Text + "`r`n'EXTRACTED'`r`n'ARCHIVE=' + (Get-Module -Name Microsoft.PowerShell.Archive).Version`r`n"), [System.Text.Encoding]::ASCII)
+        $Output = Invoke-OZOTestChild -Name $Name -Exe $Exe -File $Child -ArgumentList @($Release.Zip, $Release.Extract)
+        # Windows PowerShell 5.1 wraps a redirected error at the console width, so the two words can be split by a line break
+        $Output | Should -Not -Match 'NonInteractive\s+mode'
+        $Output | Should -Match 'EXTRACTED'
+        Test-Path -LiteralPath (Join-Path -Path $Release.Extract -ChildPath "onezeroone-dev-OZO-Lab-0123abc\WIM\Windows Server\README.md") -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path -Path $Release.Extract -ChildPath "onezeroone-dev-OZO-Lab-0123abc\Builds\Windows Client\Autounattend.xml") -PathType Leaf | Should -BeTrue
+        # Determine if this child should have run the buggy Archive but ran another; an all-users copy in Program Files comes first in a 5.1 child's module path (powershell-pitfalls.md), so the test passed without exercising the bug
+        $Archive = ([Regex]::Match($Output, '(?m)^ARCHIVE=(\S*)')).Groups[1].Value
+        If ([String]::IsNullOrEmpty($BuggyArchive) -eq $false -And $Archive -ne $BuggyArchive) { Set-ItResult -Skipped -Because ($Name + " ran Microsoft.PowerShell.Archive '" + $Archive + "', not " + $BuggyArchive + ", so the bug wasn't exercised") }
+    }
+    It "regression: running the script with -Confirm, as the README says, adds no Expand-Archive prompt in a -NonInteractive <Name> child (D32)" -ForEach @(
+        @{ Name = "Windows PowerShell 5.1"; Exe = (Join-Path -Path ([Environment]::SystemDirectory) -ChildPath "WindowsPowerShell\v1.0\powershell.exe") }
+        @{ Name = "PowerShell 7"; Exe = @(Get-Command -Name pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.Source }) -join "" }
+    ) {
+        # Determine if this PowerShell isn't installed
+        If ([String]::IsNullOrEmpty($Exe) -eq $true) { Set-ItResult -Skipped -Because ($Name + " isn't installed"); return }
+        $Release = New-OZOTestReleaseZip
+        $Calls = @(Get-OZOTestCall -Name @("Expand-Archive"))
+        $Calls.Count | Should -Be 1
+        # Write a model of the script: an advanced script with the same CmdletBinding and strict mode, whose class method runs the script's own Expand-Archive call, word for word; it prints its own and the global ConfirmPreference
+        $Model = Join-Path -Path $Release.Root -ChildPath "model.ps1"
+        [System.IO.File]::WriteAllText($Model, (@(
+            '[CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact="Medium")]'
+            'Param ([String]$ZipPath, [String]$Extract)'
+            'Set-StrictMode -Version Latest'
+            '$ErrorActionPreference = "Stop"'
+            'Class OZOTestExtractor {'
+            '    [Void] ExpandRelease([String]$ZipPath, [String]$Extract) {'
+            ('        ' + $Calls[0].Extent.Text)
+            '    }'
+            '}'
+            '"SCRIPTCONFIRM=" + $ConfirmPreference'
+            '"GLOBALCONFIRM=" + $global:ConfirmPreference'
+            '[OZOTestExtractor]::new().ExpandRelease($ZipPath, $Extract)'
+            '"EXTRACTED"'
+        ) -join "`r`n") + "`r`n", [System.Text.Encoding]::ASCII)
+        # Write a child script that runs the model with -Confirm from the global scope, as an operator does at a prompt; the model gets its own script scope
+        $Child = Join-Path -Path $Release.Root -ChildPath "child.ps1"
+        [System.IO.File]::WriteAllText($Child, ("Param ([String]`$Model, [String]`$ZipPath, [String]`$Extract)`r`n& `$Model -ZipPath `$ZipPath -Extract `$Extract -Confirm`r`n"), [System.Text.Encoding]::ASCII)
+        $Output = Invoke-OZOTestChild -Name $Name -Exe $Exe -File $Child -ArgumentList @($Model, $Release.Zip, $Release.Extract)
+        # -Confirm set the script's ConfirmPreference, not the global one
+        $Output | Should -Match '(?m)^SCRIPTCONFIRM=Low'
+        $Output | Should -Match '(?m)^GLOBALCONFIRM=High'
+        # Windows PowerShell 5.1 wraps a redirected error at the console width, so the two words can be split by a line break
+        $Output | Should -Not -Match 'NonInteractive\s+mode'
+        $Output | Should -Match '(?m)^EXTRACTED'
+        Test-Path -LiteralPath (Join-Path -Path $Release.Extract -ChildPath "onezeroone-dev-OZO-Lab-0123abc\WIM\Windows Server\README.md") -PathType Leaf | Should -BeTrue
     }
     It "calls Get-VMSwitch and Get-NetNat without -Name, which would treat the name as a wildcard pattern" {
         $Calls = @(Get-OZOTestCall -Name @("Get-VMSwitch", "Get-NetNat"))
@@ -145,8 +241,8 @@ Describe "Script file" {
 }
 
 Describe "PSScriptInfo" {
-    It "has version 1.0.1 and its own GUID, not the old scripts' GUIDs" {
-        $script:Text | Should -Match '\.VERSION 1\.0\.1'
+    It "has version 1.0.2 and its own GUID, not the old scripts' GUIDs" {
+        $script:Text | Should -Match '\.VERSION 1\.0\.2'
         $script:Text | Should -Match '\.GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b'
         $script:Text | Should -Not -Match '2a8769c1-6be2-44f3-ae17-47b4138ea2fa|63ebd3a1-0d72-4090-9226-10db30d2e82f'
     }
@@ -236,8 +332,8 @@ Describe "Parameters and help" {
         @{ Name = "WinAdkPath"; Default = '""' }
         @{ Name = "LabPath"; Default = '(Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab")' }
         @{ Name = "LabZipPath"; Default = '""' }
-        @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0"' }
-        @{ Name = "LabReleaseCommit"; Default = '"fa926cf2b1cc5788b359ee3642ac100ddc12e09f"' }
+        @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.0"' }
+        @{ Name = "LabReleaseCommit"; Default = '"5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605"' }
     ) {
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $Parameter.DefaultValue.Extent.Text | Should -Be $Default
@@ -299,7 +395,7 @@ Describe "Parameters and help" {
         # The line after the marker must declare the -LabReleaseCommit parameter
         $Lines[[Array]::IndexOf($Lines, $Marker[0]) + 1] | Should -Match '\[String\]\$LabReleaseCommit\b'
         $Marker[0] | Should -Not -Match "SET-AT-RELEASE"
-        $Marker[0] | Should -Match "v2\.0\.0"
+        $Marker[0] | Should -Match "v2\.1\.0"
         $Marker[0] | Should -Match "commit SHA"
     }
     It "names in the -Member help each refused account and RID, local groups, and the warning not to give it a group" {
