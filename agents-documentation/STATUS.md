@@ -1,8 +1,8 @@
 # Status
 
-Last update: 2026-12-19 (consultant, during merge-release 1.0.2)
+Last update: 2026-12-19 (consultant, after merge-release 1.0.2)
 
-**1.0.2 is ready to merge on `development`** (the human approved folding in
+**Released: v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; not yet on the Gallery) (the human approved folding in
 the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
 (`5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`), and 5.1's per-folder
 "Create Directory" prompts during `-Customization` are fixed (D32).
@@ -23,7 +23,7 @@ None.
 
 ## Next steps
 
-1. **Release 1.0.2:** merge-release, then the human signs and publishes
+1. **Publish 1.0.2:** the human signs and publishes
    (OZO-Publish-PowerShell, `-Name OZO-Lab-Implement-Prerequisites`; update
    its JSON to 1.0.2); the consultant verifies (`-VerifyOnly`, nupkg check).
 2. **The human rebuilds the AD lab from the Gallery** (OZO-Lab STATUS, step
