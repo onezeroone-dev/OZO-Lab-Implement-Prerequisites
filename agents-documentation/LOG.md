@@ -1,5 +1,12 @@
 # Session log
 
+## 2026-12-19 (handoff: 1.0.2 released, published and verified)
+
+- Agents: the consultant, Pshelly (two jobs), Contesta (audit and rerun), Commela (CHANGELOG and D32 wording).
+- The human approved folding the Confirm prompt fix into 1.0.2 (D32). Cause, fix, tests and both audits (with mutant IDs) are in the entries below.
+- Released v1.0.2 (PR #3), published by the human, verified by the consultant. A stale local tag from the merged-in history blocked the first publish attempt (entry below).
+- Next: the human rebuilds the AD lab from the Gallery (STATUS step 2).
+
 ## 2026-12-19 (consultant: v1.0.2 on the Gallery, verified)
 
 - The human published 1.0.2 with OZO-Publish-PowerShell (first attempt refused: a stale local `v1.0.2` tag from the merged-in history; the consultant deleted the five local-only tags with the human's approval; knowledge and merge-release updated, Orchestrator `570da61`).
