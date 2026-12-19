@@ -1,62 +1,61 @@
 # Status
 
-**Released: v1.0.1** (2026-12-18, PR #2, merge `35585cb`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.1),
-consolidation Phase 4. **On the PowerShell Gallery, signed and verified**
-(2026-12-18): the human published it with OZO-Publish-PowerShell 2.0.2; the
-tool's `-VerifyOnly` says Verified, and the consultant's nupkg check passed
-(id, version, Valid Sectigo signature with timestamp, script equal to the tag).
+Last update: 2026-12-19 (consultant, during merge-release 1.0.2)
 
-Last handoff: 2026-12-16
+**1.0.2 is ready to merge on `development`** (the human approved folding in
+the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
+(`5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`), and 5.1's per-folder
+"Create Directory" prompts during `-Customization` are fixed (D32).
+**Contesta's audit (2026-12-19, two runs): green and sound,** 496 passed and
+2 skipped (RQ4) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every
+mutant caught (LOG.md). Commela reviewed the CHANGELOG rows and D32.
 
-**Where it stands:** 1.0.1 on `development` (consolidation plan 1, Phase 2,
-D31): the script uses the OZO 1.10.0 and OZOFiles 1.3.0 functions instead of
-its own copies. **Contesta's audit (2026-12-16, HEAD 7496361): green and
-sound, 491/491 on 7.6.11 and 5.1 (also `-NonInteractive`), PSSA 0; 9 of 10
-mutants killed**, one missing test and one fragile skip (LOG.md). 1.0.0 is
-released (v1.0.0). The Live set has never run.
+**Last release: v1.0.1** (2026-12-18, on the PowerShell Gallery, signed and
+verified). 1.0.0 before it. The Live set has never run.
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
-next steps: that folder's `STATUS.md`). This repo holds
-`ozo-lab-implement-prerequisites.ps1` **1.0.1**, with `-Customization` and
-`-Installation` modes (D2-D5).
+next steps: that folder's `STATUS.md`).
 
 ## Blocker
 
-1.0.1 can't be published before OZO 1.10.0 and OZOFiles 1.3.0 are on the
-PowerShell Gallery: `#Requires` refuses older modules.
+None.
 
 ## Next steps
 
-1. **Pshelly**, from Contesta's audit (LOG.md): a test that sends a real
-   `New-OZODirectoryWithSecurity` link refusal (ID
-   `OZOFilesParentIsLink,New-OZODirectoryWithSecurity`) through the release
-   or `Mount` catch (mutant M3 survived); make RQ4's probe fail rather than
-   skip when it errors. Then Contesta reruns.
-2. After OZO 1.10.0 and OZOFiles 1.3.0 are published: merge-release 1.0.1,
-   then the human signs and publishes (OZO-Publish-PowerShell, `-Name
-   OZO-Lab-Implement-Prerequisites`; update its JSON to 1.0.1).
-3. **The elevated Live run** (`Tests\Live`; the human): ownership at
+1. **Release 1.0.2:** merge-release, then the human signs and publishes
+   (OZO-Publish-PowerShell, `-Name OZO-Lab-Implement-Prerequisites`; update
+   its JSON to 1.0.2); the consultant verifies (`-VerifyOnly`, nupkg check).
+2. **The human rebuilds the AD lab from the Gallery** (OZO-Lab STATUS, step
+   2): that run is the first real test of the v2.1.0 default and of the
+   Confirm fix (run `-Customization` in Windows PowerShell 5.1: no per-folder
+   prompts expected).
+3. **Optional, Pshelly (Contesta's note, 2026-12-19):** an AST test that the
+   script never sets `$global:ConfirmPreference` (today only the breakage
+   it would cause catches it).
+4. **The elevated Live run** (`Tests\Live`; the human): ownership at
    creation, `Set-Acl` propagation to existing children,
    `icacls /remove:g … /T`, the ADK check through
    `Test-OZOMicrosoftSignature` against real installers. If `:72` passes,
    Pshelly drops `CurrentUserSid` from the `NewSecureDirectory` post-check.
-4. **`-Installation`** for real, and the `-Member` prompt for a standard
+5. **`-Installation`** for real, and the `-Member` prompt for a standard
    domain user elevating with domain-admin credentials on the lab client.
-5. **Optional, low (Pshelly):** NoPropagateInherit in `TestGrant` is
+6. **Optional, low (Pshelly):** NoPropagateInherit in `TestGrant` is
    untested: non-admin operator, NoPropagateInherit variants of the
    inherit-only Modify entry (expect Changed) and the 0x116 entry (expect
    Satisfied, no `Set-Acl`).
+7. **D32 Revisit:** `Expand-Archive` can still ask once, for the zip, if the
+   global `$ConfirmPreference` is Medium or Low; replacing it with
+   `ZipFile::ExtractToDirectory` would end that (needs a path-traversal
+   test).
 
 ## Done but unverified
 
-- `Save-OZODownload` in this script has run only under mocks; a real
-  `-Customization` run (lab VM) should exercise the ADK, GitHub and ISO
-  downloads.
+- `Save-OZODownload` has run only under mocks here; the 2026-12-19 public
+  rebuild ran 1.0.1's `-Customization` for real (it worked, with the Confirm
+  prompts).
 - The Live set has never run.
 
 ## Open questions
 
-None. PaulBlart's 1.0.1 review (e2170d0) answered the four questions with no
-change needed; L1 and I1 are fixed (LOG.md). Contesta's two audit findings
-(M3 test, RQ4 probe) are fixed (LOG.md, 2026-12-16).
+None.

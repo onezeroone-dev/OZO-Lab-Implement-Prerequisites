@@ -3,7 +3,7 @@
 #Requires -RunAsAdministrator
 
 <#PSScriptInfo
-    .VERSION 1.0.1
+    .VERSION 1.0.2
     .GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b
     .AUTHOR Andy Lievertz <alievertz@onezeroone.dev>
     .COMPANYNAME One Zero One
@@ -145,9 +145,9 @@ Param (
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the Windows ADK installer.")][String]$WinAdkPath = "",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the folder for the OZO Lab release.")][Alias("OZOADLabPath")][ValidateNotNullOrEmpty()][String]$LabPath = (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab"),
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the OZO Lab release archive while it is extracted.")][Alias("OZOADLabZipPath")][String]$LabZipPath = "",
-    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.0.0",
-    # RELEASE STEP: pinned to the full commit SHA of the OZO-Lab v2.0.0 tag (git rev-parse v2.0.0^{commit}). For a new OZO-Lab release, update -LabReleaseUri and this SHA together, and the tests that assert them.
-    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits.")][ValidateNotNullOrEmpty()][String]$LabReleaseCommit = "fa926cf2b1cc5788b359ee3642ac100ddc12e09f",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.0",
+    # RELEASE STEP: pinned to the full commit SHA of the OZO-Lab v2.1.0 tag (git rev-parse v2.1.0^{commit}). For a new OZO-Lab release, update -LabReleaseUri and this SHA together, and the tests that assert them.
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits.")][ValidateNotNullOrEmpty()][String]$LabReleaseCommit = "5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources.")][ValidateNotNull()][Hashtable]$EvaluationISOs = @{
         "microsoft-windows-client-evaluation.iso" = @{
             Uri    = "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
@@ -223,7 +223,7 @@ Class OZOLabPrerequisites {
     Hidden [String] $RerunCommand = $null
     Hidden [String] $TempDirectory = $null
     # The User-Agent header that downloads send; the GitHub API refuses requests without one, and it names only this script and its version
-    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.1"
+    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.2"
     # PROPERTIES: Hidden String Lists
     Hidden [System.Collections.Generic.List[String]] $MissingISOLabs = @()
     # PROPERTIES: Booleans
@@ -1060,7 +1060,8 @@ Class OZOLabPrerequisites {
                 # Expand the archive into a new folder inside the temporary folder
                 [String] $Extract = Join-Path -Path $this.GetTempDirectory() -ChildPath "extract"
                 $null = New-Item -ItemType Directory -Path $Extract -Confirm:$false -ErrorAction Stop
-                Expand-Archive -LiteralPath $ZipPath -DestinationPath $Extract -Confirm:$false -ErrorAction Stop
+                # Never pass -Confirm to Expand-Archive, not even -Confirm:$false: Windows PowerShell 5.1's Expand-Archive (Microsoft.PowerShell.Archive 1.0.1.0) then asks before creating each folder in the archive (D32)
+                Expand-Archive -LiteralPath $ZipPath -DestinationPath $Extract -ErrorAction Stop
                 # Get the archive's top-level items
                 $Top = @(Get-ChildItem -LiteralPath $Extract -Force -ErrorAction Stop)
                 # Determine if the archive does not hold exactly one top-level folder
