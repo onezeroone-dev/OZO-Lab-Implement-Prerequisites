@@ -1,5 +1,11 @@
 # Session log
 
+## 2026-12-19 (consultant: v1.0.2 on the Gallery, verified)
+
+- The human published 1.0.2 with OZO-Publish-PowerShell (first attempt refused: a stale local `v1.0.2` tag from the merged-in history; the consultant deleted the five local-only tags with the human's approval; knowledge and merge-release updated, Orchestrator `570da61`).
+- `-VerifyOnly`: Verified (GitHub archive = local archive, 6 files; dependencies OZO, OZOFiles, OZOLogger; Gallery package matches; signed by the configured certificate).
+- Independent nupkg check: id `ozo-lab-implement-prerequisites`, version 1.0.2; dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1 = `#Requires`; signature Valid, thumbprint 19427FB7..., timestamped; script = `git -c core.autocrlf=false archive v1.0.2` + CRLF + signature block.
+
 ## 2026-12-19 (Contesta: official rerun of 1.0.2 after Pshelly's fixes, green and sound)
 
 - Agents: Contesta. Scope: `Tests/Unit/Script.Tests.ps1` (Archive version check, new `-Confirm` model test, `NonInteractive\s+mode`, helpers in BeforeAll) and DECISIONS.md D32 *Tests added*. Code and tests not edited.

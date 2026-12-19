@@ -2,7 +2,7 @@
 
 Last update: 2026-12-19 (consultant, after merge-release 1.0.2)
 
-**Released: v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; not yet on the Gallery) (the human approved folding in
+**Released: v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; **on the PowerShell Gallery, signed and verified** 2026-12-19: `-VerifyOnly` Verified and the consultant's nupkg check passed) (the human approved folding in
 the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
 (`5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`), and 5.1's per-folder
 "Create Directory" prompts during `-Customization` are fixed (D32).
@@ -10,7 +10,7 @@ the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
 2 skipped (RQ4) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every
 mutant caught (LOG.md). Commela reviewed the CHANGELOG rows and D32.
 
-**On the Gallery: v1.0.1** (2026-12-18, signed and
+Before it: v1.0.1 (2026-12-18, signed and
 verified). 1.0.0 before it. The Live set has never run.
 
 Part of the OZO Lab rework (decisions and release order:
@@ -23,9 +23,7 @@ None.
 
 ## Next steps
 
-1. **Publish 1.0.2:** the human signs and publishes
-   (OZO-Publish-PowerShell, `-Name OZO-Lab-Implement-Prerequisites`; update
-   its JSON to 1.0.2); the consultant verifies (`-VerifyOnly`, nupkg check).
+1. **Done:** 1.0.2 published and verified (2026-12-19).
 2. **The human rebuilds the AD lab from the Gallery** (OZO-Lab STATUS, step
    2): that run is the first real test of the v2.1.0 default and of the
    Confirm fix (run `-Customization` in Windows PowerShell 5.1: no per-folder
