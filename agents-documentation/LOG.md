@@ -1,5 +1,49 @@
 # Session log
 
+## 2026-12-19 (Contesta: audit of the 1.0.3 exit-0 fix, not committed)
+
+- Agents: Contesta. Verdict: **green and sound** for what the new tests claim; three paths of the `# MAIN` `Catch` are untested (below). Ready to commit and release as 1.0.3 as is, or after Pshelly adds the two tests.
+- Runs on the uncommitted tree, unelevated, ZA-XPS-8940 (Windows 11 Pro 10.0.26300, pwsh 7.6.11, Windows PowerShell 5.1, Pester 6.2.0), all four KNOWLEDGE.md commands: **501 passed, 0 failed, 2 skipped** (RQ4 on 5.1, OZO 1.10.0 and OZOFiles 1.3.0 installed under `C:\Program Files\WindowsPowerShell\Modules`), exit 0 each. PSSA 1.25.0 with the repo settings: 0.
+- 1.0.2 script (`git show HEAD:`) under the new tests (pwsh 7 host; RQ5 runs 5.1 and 7 children): the three in-process tests "Expected 1, but got -999"; RQ5 5.1 and 7 "Expected 1, but got 0"; plus the User-Agent test (expected).
+- Mutants (scratch copy in `%TEMP%`, removed; Prerequisites.Tests.ps1 and Requires.Tests.ps1): M1 drop `$global:LASTEXITCODE = 1`: **killed** (the three in-process tests; RQ5 survives it, `-File` exits 1 anyway). M2 `ThrowTerminatingError` to `Write-Error -ErrorRecord $_`: **killed** by RQ5 on 5.1 and 7 only (exit 0; in-process tests pass). M3 `Run()` out of the `Try`: **killed** (all five). M4 no `$Runner.Results` in the `Catch`: **killed** ("after the steps" only). M5 success-path `$Runner.Results`/`exit` moved into the `Try`: **survived**. M6 no `$Runner = $null`: **survived**. M7 `If ($null -ne $Runner)` to `If ($true)`: **survived**. M9 `ThrowTerminatingError` to `exit 1`: **killed** (all five).
+- Scratch probe tests (not added to the repo) killed M5, M6 and M7 and passed on 1.0.3; the first also failed on 1.0.2. Pshelly to add them: (a) mock `Get-Command -ParameterFilter { $CommandType -eq "ExternalScript" }` to throw a .NET exception, so `# MAIN` fails before the runner exists; expect `Should -Throw` with the injected message, `$LASTEXITCODE` 1, nothing written, `New-OZOLogger` not called. (b) pipe the script into `ForEach-Object` that throws on the Summary result; expect each step written once and `$LASTEXITCODE` left at the -999 sentinel.
+- Note: D33's 3010-to-1 case is untested as such ("after the steps" runs on a satisfied host, which would exit 0). Versions consistent (.VERSION, UserAgent, CHANGELOG, KNOWLEDGE, tests); changed files CRLF, no control characters.
+
+## 2026-12-19 (Pshelly: exit-0 fix, 1.0.3, not committed)
+
+- Agents: Pshelly. STATUS step 1. Not committed; the consultant commits after Contesta's audit.
+- Bug (**Verified**, the consultant's repro reproduced): an exception escaping `Run()` (its first and last `ozoLogger.Write` sit outside its `Try`), `[OZOLabPrerequisites]::new()` or the static helpers in `# MAIN` was only statement-terminating, so a `-File` run printed the error and exited 0.
+- Fix (`ozo-lab-implement-prerequisites.ps1`, `# MAIN`): `$Runner = $null`, then `Try` around the static helpers, `::new()` and `Run()`; the `Catch` writes `$Runner.Results` if the runner exists, sets `$global:LASTEXITCODE = 1` and calls `$PSCmdlet.ThrowTerminatingError($_)`. `$Runner.Results` and `exit $Runner.ExitCode` on the success path are unchanged and outside the `Try`, so a downstream pipeline error can't write the results twice.
+- Partial results are written before the error, on purpose: the steps may already have changed the host (feature, group, switch), and the operator should see that. The exit code is then 1 even if those results alone would have given 0 or 3010.
+- Tests written first and run on 1.0.2 (all failed): RQ5 in `Requires.Tests.ps1` (fake OZOLogger whose `Write` throws for "Process starting", `-File` child of 5.1 and 7: "Expected 1, but got 0" on both); three in-process tests in `Prerequisites.Tests.ps1` ("escapes the runner" before and after the steps, and `New-OZOLogger` returning `$null`, the coordinator's suggestion): "Expected 1, but got -999". Their `Should -Throw` passed on 1.0.2; only `$LASTEXITCODE` caught it.
+- 1.0.3: `.VERSION`, `UserAgent`, version and User-Agent tests, CHANGELOG (two rows), README exit-code table, help `.NOTES` (new exit-code sentence), KNOWLEDGE.
+- Runs on 1.0.3, unelevated, all four documented commands (7.6.11, 5.1.26100.10248, Pester 6.2.0): **501 passed, 2 skipped (RQ4 on 5.1, modules installed for all users), 0 failed**, exit 0 each. PSSA 1.25.0 with repo settings: 0. Changed files: no control characters, all CRLF.
+- Follow-up on Contesta's audit (Pshelly): three tests added to `Prerequisites.Tests.ps1`, Describe "Unexpected errors". (1) An error before the runner exists (`Get-Command -CommandType ExternalScript` mocked to throw): exit 1, nothing written, `New-OZOLogger` not called. (2) A downstream pipeline error on the Summary result: each step written once, `$LASTEXITCODE` left at -999. (3) D33: the feature needs a restart (results alone would give 3010) and only "Process complete." fails: exit 1, Feature result still `RestartRequired`.
+- Mutants (scratch copies in `%TEMP%`, plain copies, no junctions; removed): M5 (success-path `$Runner.Results`/`exit` in the `Try`) **killed** by (2), 12 results instead of 6; M6 (no `$Runner = $null`) **killed** by (1), "The variable '$Runner' cannot be retrieved because it has not been set."; M7 (`If ($true)`) **killed** by (1), "The property 'Results' cannot be found on this object."; the other seven "Unexpected errors" tests passed on each mutant. (3) pins D33 and wasn't run against a mutant.
+- Runs after the follow-up, all four documented commands: **504 passed, 2 skipped (RQ4 on 5.1), 0 failed**, exit 0 each. PSSA 1.25.0: 0.
+
+## 2026-12-19 (README credit: Claude only)
+
+Agents: the consultant, Commela (README edit), Lawra (wording review).
+- Acknowledgements in the root README now credits Claude (Anthropic) and Claude Code only,
+  not individual agents (the human's decision; wording rules in Orchestrator
+  `claude/agents/commela.md`). Contributors below stays the internal record.
+- Documentation only; no tests run. Before a release, check the credit's versions
+  ("Version N was" versus "and later") still match.
+
+## 2026-12-19 (handoff: 1.0.2 released, published and verified)
+
+- Agents: the consultant, Pshelly (two jobs), Contesta (audit and rerun), Commela (CHANGELOG and D32 wording).
+- The human approved folding the Confirm prompt fix into 1.0.2 (D32). Cause, fix, tests and both audits (with mutant IDs) are in the entries below.
+- Released v1.0.2 (PR #3), published by the human, verified by the consultant. A stale local tag from the merged-in history blocked the first publish attempt (entry below).
+- Next: the human rebuilds the AD lab from the Gallery (STATUS step 2).
+
+## 2026-12-19 (consultant: v1.0.2 on the Gallery, verified)
+
+- The human published 1.0.2 with OZO-Publish-PowerShell (first attempt refused: a stale local `v1.0.2` tag from the merged-in history; the consultant deleted the five local-only tags with the human's approval; knowledge and merge-release updated, Orchestrator `570da61`).
+- `-VerifyOnly`: Verified (GitHub archive = local archive, 6 files; dependencies OZO, OZOFiles, OZOLogger; Gallery package matches; signed by the configured certificate).
+- Independent nupkg check: id `ozo-lab-implement-prerequisites`, version 1.0.2; dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1 = `#Requires`; signature Valid, thumbprint 19427FB7..., timestamped; script = `git -c core.autocrlf=false archive v1.0.2` + CRLF + signature block.
+
 ## 2026-12-19 (Contesta: official rerun of 1.0.2 after Pshelly's fixes, green and sound)
 
 - Agents: Contesta. Scope: `Tests/Unit/Script.Tests.ps1` (Archive version check, new `-Confirm` model test, `NonInteractive\s+mode`, helpers in BeforeAll) and DECISIONS.md D32 *Tests added*. Code and tests not edited.

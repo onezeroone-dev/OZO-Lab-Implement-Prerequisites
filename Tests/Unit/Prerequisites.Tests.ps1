@@ -110,6 +110,89 @@ Describe "ozo-lab-implement-prerequisites" {
             $Run.ExitCode | Should -Be 1
             ((Get-OZOTestLogMessage) -join " ") | Should -Match "Process complete\."
         }
+        It "regression: sets exit code 1 and rethrows when an exception escapes the runner before any step (1.0.3)" {
+            # The fake logger throws a .NET exception for the start message, which Run() writes before its own Try
+            $Logger = New-OZOTestLogger
+            $Logger | Add-Member -MemberType ScriptMethod -Name Write -Force -Value {
+                Param ([String]$Message, [String]$Level)
+                If ($Message -like "Process starting*") { throw [System.InvalidOperationException]::new("injected logger failure") }
+                $this.Messages.Add([PSCustomObject]@{ Level = $Level; Message = $Message })
+            }
+            (Get-OZOTestState).Logger = $Logger
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Written = [System.Collections.Generic.List[Object]]::new()
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters | ForEach-Object { $Written.Add($_) } } | Should -Throw "*injected logger failure*"
+            $LASTEXITCODE | Should -Be 1
+            # No step ran, so nothing was written
+            $Written.Count | Should -Be 0
+            Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+        }
+        It "regression: writes the results, sets exit code 1 and rethrows when an exception escapes the runner after the steps (1.0.3)" {
+            # The fake logger throws a .NET exception for the closing message, which Run() writes after its own Try
+            $Logger = New-OZOTestLogger
+            $Logger | Add-Member -MemberType ScriptMethod -Name Write -Force -Value {
+                Param ([String]$Message, [String]$Level)
+                If ($Message -like "Process complete*") { throw [System.InvalidOperationException]::new("injected logger failure") }
+                $this.Messages.Add([PSCustomObject]@{ Level = $Level; Message = $Message })
+            }
+            (Get-OZOTestState).Logger = $Logger
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Written = [System.Collections.Generic.List[Object]]::new()
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters | ForEach-Object { $Written.Add($_) } } | Should -Throw "*injected logger failure*"
+            $LASTEXITCODE | Should -Be 1
+            # Every step ran, and its result was written before the error, so the operator sees what changed
+            @($Written | ForEach-Object { $_.Step }) | Should -Be @("Environment", "Feature", "LocalGroup", "CustomISOs", "Network", "Summary")
+        }
+        It "regression: still exits with 1 when the results alone would give 3010 and only the closing message fails (D33, 1.0.3)" {
+            # The fake logger throws for the closing message only; the feature needs a restart, so the results alone would give 3010
+            $Logger = New-OZOTestLogger
+            $Logger | Add-Member -MemberType ScriptMethod -Name Write -Force -Value {
+                Param ([String]$Message, [String]$Level)
+                If ($Message -like "Process complete*") { throw [System.InvalidOperationException]::new("injected logger failure") }
+                $this.Messages.Add([PSCustomObject]@{ Level = $Level; Message = $Message })
+            }
+            (Get-OZOTestState).Logger = $Logger
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            (Get-OZOTestState).FeatureState = "EnablePending"
+            $Written = [System.Collections.Generic.List[Object]]::new()
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters | ForEach-Object { $Written.Add($_) } } | Should -Throw "*injected logger failure*"
+            # D33: an escaped error means exit code 1, not the 3010 the results would give
+            $LASTEXITCODE | Should -Be 1
+            ($Written | Where-Object { $_.Step -eq "Feature" }).Status | Should -Be "RestartRequired"
+        }
+        It "regression: sets exit code 1, writes nothing and rethrows when an error stops the run before the runner exists (1.0.3)" {
+            # Finding the script on the PATH comes before the runner is created
+            Mock -CommandName Get-Command -ParameterFilter { $CommandType -eq "ExternalScript" } -MockWith { throw [System.InvalidOperationException]::new("injected main failure") }
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Written = [System.Collections.Generic.List[Object]]::new()
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters | ForEach-Object { $Written.Add($_) } } | Should -Throw "*injected main failure*"
+            $LASTEXITCODE | Should -Be 1
+            $Written.Count | Should -Be 0
+            Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
+        }
+        It "regression: writes each result once when a command later in the pipeline fails (1.0.3)" {
+            # The results are written after the Try, so the Catch can't catch a downstream error and write them again
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $Seen = [System.Collections.Generic.List[Object]]::new()
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters | ForEach-Object { $Seen.Add($_); If ($_.Step -eq "Summary") { throw "downstream failure" } } } | Should -Throw "*downstream failure*"
+            @($Seen | ForEach-Object { $_.Step }) | Should -Be @("Environment", "Feature", "LocalGroup", "CustomISOs", "Network", "Summary")
+            # The downstream error stopped the script before its exit, so the exit code is untouched
+            $LASTEXITCODE | Should -Be -999
+        }
+        It "regression: sets exit code 1 and rethrows when New-OZOLogger returns nothing, a method call on null (1.0.3)" {
+            # Run() calls Write on the logger before its own Try; on null that is a runtime error, not a .NET exception from the logger
+            Mock -CommandName New-OZOLogger -MockWith { $null }
+            $Parameters = New-OZOTestEnvironment -Mode Installation
+            $global:LASTEXITCODE = -999
+            { & $script:ScriptUnderTest @Parameters } | Should -Throw "*null-valued expression*"
+            $LASTEXITCODE | Should -Be 1
+            Should -Invoke -CommandName Get-WindowsOptionalFeature -Times 0 -Exactly
+        }
     }
 
     Describe "Environment" {
@@ -1746,7 +1829,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "sends this script's User-Agent, with its version, on every download" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.2" }
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.3" }
         }
         It "security: downloads only into its admin-only temporary folder or the lab folder's ISO folder, never into a Downloads folder (consolidation rule L4)" {
             $null = Invoke-Run -Parameters $script:Parameters

@@ -2,6 +2,8 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-19|1.0.3|Fixed: when an unexpected error stops the run, for example when OZOLogger can't write an event, the script writes the results of any steps that ran, then the error, and exits with `1`. It used to carry on and exit with `0`, or, if only the last log entry failed, with the code from the results, such as `3010`. Runs without an unexpected error exit with `0`, `3010` or `1` as before.|
+|2026-Dec-19|1.0.3|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.3`.|
 |2026-Dec-19|1.0.2|Changed: `-Customization` downloads the OZO Lab release v2.1.0 by default, pinned to its commit `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`.|
 |2026-Dec-19|1.0.2|Fixed: in Windows PowerShell 5.1, `-Customization` no longer asks "Are you sure you want to perform this action?" ("Create Directory") for each folder while it extracts the OZO Lab release. The script's own confirmations and `-WhatIf` are unchanged. Run as the README shows, with or without `-Confirm`, extracting the release doesn't ask. It can still ask once, for the archive, if you've set `$ConfirmPreference` to `Medium` or `Low`, or run the script with `powershell.exe -File ... -Confirm`; in PowerShell 7 that prompt is new.|
 |2026-Dec-19|1.0.2|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.2`.|

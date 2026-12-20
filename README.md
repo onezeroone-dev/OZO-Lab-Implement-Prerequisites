@@ -233,7 +233,7 @@ The script ends with one of these exit codes, which you can read from `$LASTEXIT
 |---------|-------|
 |`0`|Every prerequisite is satisfied, or nothing was changed because of `-WhatIf` or a declined confirmation.|
 |`3010`|A restart is needed. Restart, then run the command the script showed you.|
-|`1`|At least one step failed. The summary lists the failed steps, and each step's message says what to do.|
+|`1`|At least one step failed, or an unexpected error stopped the run. After a failed step, the summary lists the failed steps, and each step's message says what to do. After an unexpected error, the script writes the results of any steps that ran, then the error.|
 
 The script also warns, without stopping, when Windows reports a restart pending from other updates.
 
@@ -439,4 +439,4 @@ AlmaLinux is a trademark of the AlmaLinux OS Foundation. Debian is a registered 
 ## Acknowledgements
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
-This project was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), PaulBlart (security review), Linny (Hyper-V host networking review), Dinny (operator-experience review and the account-selection design), Contesta (test audits and independent test runs), Commela (comments and documentation) and Lawra (licensing review). The consultant and the agents are all Claude, run with different instructions. The maintainer, Andy Lievertz, directed and reviewed all of this work and remains responsible for it.
+The maintainer wrote the earlier `ozo-ad-lab-implement-installation-prerequisites` and `ozo-ad-lab-implement-customization-prerequisites` scripts, which this script replaces. Version 1.0.0 of `ozo-lab-implement-prerequisites` and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole script.
