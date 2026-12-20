@@ -20,6 +20,8 @@ BeforeAll {
         return (Join-Path -Path $script:Root -ChildPath $Folder)
     }
     $script:LoggerFolder = New-FakeModule -Folder "Logger" -Name "OZOLogger" -Version "1.2.1" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body 'Function New-OZOLogger { $Logger = [PSCustomObject]@{}; $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) [Console]::WriteLine("LOG " + $Level + ": " + $Message) }; $Logger }'
+    # A fake OZOLogger whose Write throws a .NET exception for the start message, before Run()'s own Try, and prints every other message; 1.0.2 exited 0 when that exception escaped (1.0.3)
+    $script:BadLoggerFolder = New-FakeModule -Folder "BadLogger" -Name "OZOLogger" -Version "1.2.1" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body 'Function New-OZOLogger { $Logger = [PSCustomObject]@{}; $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) If ($Message -like "Process starting*") { throw [System.InvalidOperationException]::new("injected logger failure") }; [Console]::WriteLine("LOG " + $Level + ": " + $Message) }; $Logger }'
     # The versions just below the minimums, so a test that passes on an older minimum can't pass by accident; 1.9.1 is the OZO version that 1.0.0 required
     $script:OldOZOFolder = New-FakeModule -Folder "OldOZO" -Name "OZO" -Version "1.9.1" -Guid "c3ef00b7-bd75-482f-bbe1-9291799943b9" -Body 'Function Get-OZOFakeOld { "old" }'
     $script:OldOZOFilesFolder = New-FakeModule -Folder "OldOZOFiles" -Name "OZOFiles" -Version "1.2.0" -Guid "00000000-0000-0000-0000-0000000000f1" -Body 'Function Test-OZOPath { $true }'
@@ -114,7 +116,7 @@ AfterAll {
     Remove-OZOTestState
 }
 
-Describe "Module prerequisites and exit codes under #Requires, in a -File child (1.0.1)" -ForEach @(
+Describe "Module prerequisites and exit codes under #Requires, in a -File child (1.0.1 and 1.0.3)" -ForEach @(
     @{ HostName = "Windows PowerShell 5.1"; Key = "51" }
     @{ HostName = "PowerShell 7"; Key = "7" }
 ) {
@@ -174,6 +176,20 @@ Describe "Module prerequisites and exit codes under #Requires, in a -File child 
         } Else {
             $Run.Out | Should -CMatch ("The module '" + [Regex]::Escape($Name) + "' cannot be found with ModuleVersion '" + [Regex]::Escape($Minimum) + "'")
         }
+        $Run.Code | Should -Be 1
+    }
+    It "RQ5 <HostName>: exits 1, not 0, when an exception escapes the runner, such as a failing logger (1.0.3)" {
+        # The bad logger throws in Run() before its own Try; 1.0.2 printed the error, carried on and exited 0
+        $Folders = @($script:BadLoggerFolder, (Split-Path -Path $script:DevOZOBase -Parent), (Split-Path -Path $script:DevOZOFilesBase -Parent))
+        $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $Folders
+        # The child loaded the bad logger and the development modules, so the failure is the injected one
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape((Join-Path -Path $script:BadLoggerFolder -ChildPath "OZOLogger\1.2.1")) + "\s*$")
+        $Run.Out | Should -Match "(?m)^STUB MODULE OZO 1\.10\.0 "
+        $Run.Out | Should -Match "injected logger failure"
+        # The run stopped there: no step ran and the runner never finished
+        $Run.Out | Should -Not -Match "(?m)^STUB CALLED Get-WindowsOptionalFeature\s*$"
+        $Run.Out | Should -Not -Match "(?m)^LOG \w+: Process complete\.\s*$"
+        $Run.Out | Should -Not -Match "STUB: unexpected"
         $Run.Code | Should -Be 1
     }
 }

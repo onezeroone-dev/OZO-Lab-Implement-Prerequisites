@@ -233,7 +233,7 @@ The script ends with one of these exit codes, which you can read from `$LASTEXIT
 |---------|-------|
 |`0`|Every prerequisite is satisfied, or nothing was changed because of `-WhatIf` or a declined confirmation.|
 |`3010`|A restart is needed. Restart, then run the command the script showed you.|
-|`1`|At least one step failed. The summary lists the failed steps, and each step's message says what to do.|
+|`1`|At least one step failed, or an unexpected error stopped the run. After a failed step, the summary lists the failed steps, and each step's message says what to do. After an unexpected error, the script writes the results of any steps that ran, then the error.|
 
 The script also warns, without stopping, when Windows reports a restart pending from other updates.
 

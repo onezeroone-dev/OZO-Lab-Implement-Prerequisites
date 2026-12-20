@@ -59,7 +59,7 @@ They're in git history if needed.
 
 ## Architecture and key facts
 
-- Version 1.0.2. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
+- Version 1.0.3. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
   OZOLogger 1.2.1, `-RunAsAdministrator`
   (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-19.
 - **Shared functions (1.0.1, consolidation Phase 2, D31):** downloads go
@@ -121,6 +121,10 @@ They're in git history if needed.
   `Run()` has a final Catch: an unexpected error becomes a Failed step
   named `Unexpected`, and the run still writes the Summary and exits 1.
   **Verified** (unit tests).
+  An exception that escapes `Run()` itself (its first and last `ozoLogger.Write`
+  sit outside its `Try`), the constructor or a static helper is caught in `# MAIN`
+  (1.0.3): results recorded so far are written, then `$global:LASTEXITCODE = 1`
+  and `$PSCmdlet.ThrowTerminatingError($_)`. See Pitfalls.
 - **ADK link:** `go.microsoft.com/fwlink/?linkid=2128854` (the old default)
   now serves the WDK (`wdksetup.exe`). `linkid=2289980` serves ADK
   10.1.26100.9457: `adksetup.exe`, signature Valid, CN/O=Microsoft
@@ -169,6 +173,19 @@ to scan for control characters after a scripted edit is in the global
   `-NonInteractive` 5.1 child, and the test double throws if `-Confirm` is
   bound. General rule: `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`.
   **Verified** 2026-12-19.
+- **`# MAIN` is a `Try`/`Catch` (1.0.3):** a .NET or method exception escaping
+  `[OZOLabPrerequisites]::new()`, `Run()` or a static helper at script level is only
+  statement-terminating, so 1.0.2 printed the error and exited 0 (general rule:
+  powershell-pitfalls.md, "An exception that escapes a class constructor").
+  Keep anything new that can throw inside that `Try`. Tests: `Requires.Tests.ps1`
+  RQ5 (a `-File` child of each edition with a fake OZOLogger whose `Write` throws
+  for "Process starting"; an in-process test can't see the exit-0) and three
+  in-process tests in `Prerequisites.Tests.ps1` ("escapes the runner" before and
+  after the steps; `New-OZOLogger` returning `$null`, a method call on null).
+  The in-process `Should -Throw` passes on 1.0.2 too; only `$LASTEXITCODE` tells
+  them apart. **Verified** 2026-12-19 (Pshelly): all five failed on 1.0.2 (RQ5
+  "Expected 1, but got 0" on 5.1 and 7; in-process "Expected 1, but got -999",
+  the `exit` never ran), and pass on 1.0.3.
 - The ACL extension type is looked up at run time (`-as [Type]`), because
   Pshelly's first draft of D failed on 5.1 only. **Verified** 2026-12-05.
 - The Live AfterAll removes junctions non-recursively first, and the

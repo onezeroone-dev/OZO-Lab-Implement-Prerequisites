@@ -3,7 +3,7 @@
 #Requires -RunAsAdministrator
 
 <#PSScriptInfo
-    .VERSION 1.0.2
+    .VERSION 1.0.3
     .GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b
     .AUTHOR Andy Lievertz <alievertz@onezeroone.dev>
     .COMPANYNAME One Zero One
@@ -121,7 +121,7 @@
     .LINK
     https://onezeroone.dev/ozo-lab-part-iii-installation-prerequisites/
     .NOTES
-    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO module (1.10.0 or later), the OZOFiles module (1.3.0 or later) and the OZOLogger module (1.2.1 or later). The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged.
+    Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO module (1.10.0 or later), the OZOFiles module (1.3.0 or later) and the OZOLogger module (1.2.1 or later). The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged. Exit codes: 0 when every prerequisite is satisfied or nothing was changed, 3010 when a restart is needed, and 1 when a step fails or an unexpected error stops the run.
 
     Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
 #>
@@ -223,7 +223,7 @@ Class OZOLabPrerequisites {
     Hidden [String] $RerunCommand = $null
     Hidden [String] $TempDirectory = $null
     # The User-Agent header that downloads send; the GitHub API refuses requests without one, and it names only this script and its version
-    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.2"
+    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.3"
     # PROPERTIES: Hidden String Lists
     Hidden [System.Collections.Generic.List[String]] $MissingISOLabs = @()
     # PROPERTIES: Booleans
@@ -2433,22 +2433,38 @@ If ($MyInvocation.InvocationName -ne ".") {
         CustomISOPaths     = $CustomISOPaths
         Member             = $Member
     }
-    # Set the command to show for running again: the bare name if this script is found on the PATH, otherwise its full path
-    [String] $CommandText = "& " + [OZOLabPrerequisites]::QuoteArgument($PSCommandPath)
-    # Find this script on the PATH
-    $OnPath = Get-Command -Name ([System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) -CommandType ExternalScript -ErrorAction SilentlyContinue
-    # Determine if the script found on the PATH is this one
-    If ($null -ne $OnPath -And @($OnPath)[0].Source -eq $PSCommandPath) {
-        # Script is on the PATH; use its bare name
-        $CommandText = [System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)
+    # Set the runner to null; the Catch uses it to determine if the runner was created
+    $Runner = $null
+    # Try to prepare and run the steps; an exception that escapes a class constructor, a method or a static call ends only that statement, so without the Catch the script would carry on and exit 0
+    Try {
+        # Set the command to show for running again: the bare name if this script is found on the PATH, otherwise its full path
+        [String] $CommandText = "& " + [OZOLabPrerequisites]::QuoteArgument($PSCommandPath)
+        # Find this script on the PATH
+        $OnPath = Get-Command -Name ([System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) -CommandType ExternalScript -ErrorAction SilentlyContinue
+        # Determine if the script found on the PATH is this one
+        If ($null -ne $OnPath -And @($OnPath)[0].Source -eq $PSCommandPath) {
+            # Script is on the PATH; use its bare name
+            $CommandText = [System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)
+        }
+        # Build the command to run again
+        [String] $Rerun = [OZOLabPrerequisites]::BuildRerunCommand($CommandText,$PSCmdlet.ParameterSetName,$PSBoundParameters)
+        # Set whether PowerShell was started with -NonInteractive, which Get-OZOUserInteractive doesn't detect
+        [Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())
+        # Create the runner and run the steps
+        $Runner = [OZOLabPrerequisites]::new($PSCmdlet.ParameterSetName,$Settings,[String[]]@($PSBoundParameters.Keys),$PSCmdlet,[Boolean]$WhatIfPreference,$NonInteractive,$Rerun)
+        $Runner.Run()
+        # Success
+    } Catch {
+        # Failure (for example, the logger fails outside the runner's own Try); determine if the runner was created
+        If ($null -ne $Runner) {
+            # Runner was created; write the results it recorded, so the steps that changed this computer are reported
+            $Runner.Results
+        }
+        # Set the exit code to 1 and stop the script with the error
+        $global:LASTEXITCODE = 1
+        $PSCmdlet.ThrowTerminatingError($_)
     }
-    # Build the command to run again
-    [String] $Rerun = [OZOLabPrerequisites]::BuildRerunCommand($CommandText,$PSCmdlet.ParameterSetName,$PSBoundParameters)
-    # Set whether PowerShell was started with -NonInteractive, which Get-OZOUserInteractive doesn't detect
-    [Boolean] $NonInteractive = [OZOLabPrerequisites]::TestNonInteractive([System.Environment]::GetCommandLineArgs())
-    # Create the runner, run the steps, write one result object per step and exit with 0, 3010 or 1
-    $Runner = [OZOLabPrerequisites]::new($PSCmdlet.ParameterSetName,$Settings,[String[]]@($PSBoundParameters.Keys),$PSCmdlet,[Boolean]$WhatIfPreference,$NonInteractive,$Rerun)
-    $Runner.Run()
+    # Write one result object per step and exit with 0, 3010 or 1
     $Runner.Results
     exit $Runner.ExitCode
 }
