@@ -1,10 +1,10 @@
 # Session log
 
-## 2026-12-19 (consultant: v1.0.3 merged and released, not yet on the Gallery)
+## 2026-12-19 (consultant: v1.0.3 released, published and verified on the Gallery)
 
 - Agents: the consultant (bug confirmed in a scratch -File child, 5.1 and 7: logger Write throwing at `Run()`'s start exited 0), Pshelly (fix and tests), Contesta (audit, green), Commela (wording). Decision D33 (the human): exit 1 even when only the final log write fails.
 - Contesta's three follow-up tests added by Pshelly; each kills its mutant (M5, M6, M7); the consultant proved the D33 test against a keep-3010 mutant ("Expected 1, but got 3010"). Final: 504 passed, 2 skipped, 0 failed on all four commands; PSSA 0.
-- Committed `e9079a6`; PR #4 squash-merged as `6cb2f6a`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3 (tag verified on the merge commit); `development` rebuilt from `main`. Next: the human publishes with OZO-Publish-PowerShell 2.1.1 (its own exit-0 fix; first live run), then check the Gallery itself.
+- Committed `e9079a6`; PR #4 squash-merged as `6cb2f6a`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3 (tag verified on the merge commit); `development` rebuilt from `main`. The human published with OZO-Publish-PowerShell 2.1.1 (its first live run; the human saw no exit code, normal for PowerShell); `-VerifyOnly` Verified (exit 0) and the consultant's nupkg check passed (id/version 1.0.3, deps OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1, signature Valid and timestamped, signed bytes = `git archive` of the tag + CRLF + signature block).
 ## 2026-12-19 (Contesta: audit of the 1.0.3 exit-0 fix, not committed)
 
 - Agents: Contesta. Verdict: **green and sound** for what the new tests claim; three paths of the `# MAIN` `Catch` are untested (below). Ready to commit and release as 1.0.3 as is, or after Pshelly adds the two tests.
