@@ -2,7 +2,9 @@
 
 Last handoff: 2026-12-19
 
-**Released: v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; **on the PowerShell Gallery, signed and verified** 2026-12-19: `-VerifyOnly` Verified and the consultant's nupkg check passed) (the human approved folding in
+**Released: v1.0.3** (2026-12-19, PR #4, merge `6cb2f6a`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3): the exit-0 fix (D33). **Not yet on the PowerShell Gallery**: the human publishes with OZO-Publish-PowerShell 2.1.1, then the consultant checks the Gallery itself. Contesta audited it green (504 passed, 2 skipped, all four commands).
+
+Before it: **v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; **on the PowerShell Gallery, signed and verified** 2026-12-19: `-VerifyOnly` Verified and the consultant's nupkg check passed) (the human approved folding in
 the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
 (`5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`), and 5.1's per-folder
 "Create Directory" prompts during `-Customization` are fixed (D32).
@@ -23,14 +25,7 @@ None.
 
 ## Next steps
 
-1. **Suspected exit-0 bug (found 2026-12-19 by the consultant, Inferred, not run; the human wants it fixed in its own session, Pshelly then Contesta):**
-   `ozo-lab-implement-prerequisites.ps1:2450` calls `[OZOLabPrerequisites]::new(...)` at script level with no `Try`/`Catch`. A .NET or method exception or a strict-mode
-   error escaping a class constructor ends only that statement, and the script exits 0 (**Verified** in
-   OZO-Lab-Create-VMs 1.0.2; pitfall in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, "An exception
-   that escapes a class constructor"). Fix as OZO-Lab-Create-VMs 1.0.2 did (`Try`/`Catch`, `$global:LASTEXITCODE = 1`,
-   `$PSCmdlet.ThrowTerminatingError($_)`), and prove it with a test in a `-File` child of each edition (an in-process
-   Pester test can't see it). Patch release afterwards.
-   Here `$Runner.Run()` and `exit $Runner.ExitCode` are unguarded too.
+1. **Publish 1.0.3 (the human), then verify on the Gallery (the consultant):** with OZO-Publish-PowerShell 2.1.1 (its first live run; its exit code alone isn't proof). Check `Find-Script ozo-lab-implement-prerequisites` shows 1.0.3, and the package is signed.
 2. **Done:** 1.0.2 published and verified (2026-12-19).
 3. **The human rebuilds the AD lab from the Gallery** (OZO-Lab STATUS, step
    2): that run is the first real test of the v2.1.0 default and of the
