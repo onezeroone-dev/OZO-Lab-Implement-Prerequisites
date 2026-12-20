@@ -439,4 +439,4 @@ AlmaLinux is a trademark of the AlmaLinux OS Foundation. Debian is a registered 
 ## Acknowledgements
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
-The maintainer wrote the earlier `ozo-ad-lab-implement-customization-prerequisites` script, which this script replaces. Version 1.0.0 of `ozo-lab-implement-prerequisites` and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole script.
+The maintainer wrote the earlier `ozo-ad-lab-implement-installation-prerequisites` and `ozo-ad-lab-implement-customization-prerequisites` scripts, which this script replaces. Version 1.0.0 of `ozo-lab-implement-prerequisites` and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole script.
