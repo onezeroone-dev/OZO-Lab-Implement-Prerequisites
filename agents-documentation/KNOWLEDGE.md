@@ -90,6 +90,12 @@ They're in git history if needed.
   `Test-OZOMicrosoftSignature` reads the encoded names. `Requires.Tests.ps1`
   runs a stubbed copy of the script in a 5.1 and a 7 `-File` child for the
   `#Requires` versions and the exit codes 0, 1 and 3010.
+  RQ1 reads the expected OZO and OZOFiles versions from the development
+  manifests and the minimums from the script's own `#Requires`, so it needs
+  no edit when either module is released; only a change to the script's
+  `#Requires` changes what the RQ4 refusal tests expect (Pshelly, 2026-12-22;
+  the exact pins `OZO 1\.10\.0` and `OZOFiles 1\.3\.0` broke when OZO 1.11.0
+  and OZOFiles 1.4.0 were released).
 - **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.1.0 tag's
   full commit SHA, `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605` (pinned
   2026-12-19 for 1.0.2; v2.0.0's `fa926cf` from 2026-12-13 to 1.0.1;

@@ -5,6 +5,11 @@ BeforeAll {
     $script:Lines = [System.IO.File]::ReadAllLines($script:ScriptPath)
     $script:DevOZOBase = Split-Path -Path $script:OZODevModule["OZO"].Manifest -Parent
     $script:DevOZOFilesBase = Split-Path -Path $script:OZODevModule["OZOFiles"].Manifest -Parent
+    # Read each development module's version from its manifest, so the tests follow its releases, and the minimum the script's #Requires asks for, which that version must meet
+    $script:DevModuleVersion = @{}
+    $script:RequiredModuleMinimum = @{}
+    ForEach ($ModuleName in @("OZO", "OZOFiles")) { $script:DevModuleVersion[$ModuleName] = [Version](Import-PowerShellDataFile -LiteralPath $script:OZODevModule[$ModuleName].Manifest).ModuleVersion }
+    ForEach ($Module in [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null).ScriptRequirements.RequiredModules) { $script:RequiredModuleMinimum[$Module.Name] = $Module.Version }
     $script:Root = Join-Path -Path $TestDrive -ChildPath "Child"
     $null = New-Item -ItemType Directory -Path $script:Root -Force
 
@@ -128,9 +133,14 @@ Describe "Module prerequisites and exit codes under #Requires, in a -File child 
         If ([String]::IsNullOrEmpty($script:Exe) -eq $true) { Set-ItResult -Skipped -Because "PowerShell 7 isn't installed" }
     }
     It "RQ1 <HostName>: loads the development OZO and OZOFiles through #Requires, never another copy, and exits 0 when every prerequisite is satisfied" {
+        # The development copies meet the minimums the script's #Requires asks for
+        ForEach ($ModuleName in @("OZO", "OZOFiles")) {
+            $script:RequiredModuleMinimum[$ModuleName] | Should -Not -BeNullOrEmpty -Because ("the script's #Requires names " + $ModuleName + " with a minimum version")
+            $script:DevModuleVersion[$ModuleName] | Should -BeGreaterOrEqual $script:RequiredModuleMinimum[$ModuleName]
+        }
         $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $script:GoodFolders
-        $Run.Out | Should -Match ("(?m)^STUB MODULE OZO 1\.10\.0 " + [Regex]::Escape($script:DevOZOBase) + "\s*$")
-        $Run.Out | Should -Match ("(?m)^STUB MODULE OZOFiles 1\.3\.0 " + [Regex]::Escape($script:DevOZOFilesBase) + "\s*$")
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZO " + [Regex]::Escape([String]$script:DevModuleVersion["OZO"]) + " " + [Regex]::Escape($script:DevOZOBase) + "\s*$")
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZOFiles " + [Regex]::Escape([String]$script:DevModuleVersion["OZOFiles"]) + " " + [Regex]::Escape($script:DevOZOFilesBase) + "\s*$")
         $Run.Out | Should -Match "(?m)^LOG Information: Summary: Satisfied\. All prerequisites are satisfied\."
         $Run.Out | Should -Match "(?m)^LOG Information: Process complete\.\s*$"
         # The stubs ran, not real commands standing in for them
@@ -141,7 +151,7 @@ Describe "Module prerequisites and exit codes under #Requires, in a -File child 
     }
     It "RQ2 <HostName>: exits 3010 when a restart is needed, with OZO and OZOFiles loaded by #Requires" {
         $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $script:GoodFolders -Feature "EnablePending"
-        $Run.Out | Should -Match "(?m)^STUB MODULE OZO 1\.10\.0 "
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZO " + [Regex]::Escape([String]$script:DevModuleVersion["OZO"]) + " ")
         $Run.Out | Should -Match "(?m)^LOG Warning: Feature: RestartRequired\. "
         $Run.Out | Should -Match "(?m)^LOG Warning: Summary: RestartRequired\. "
         $Run.Out | Should -Match "(?m)^STUB CALLED Get-WindowsOptionalFeature\s*$"
@@ -150,7 +160,7 @@ Describe "Module prerequisites and exit codes under #Requires, in a -File child 
     }
     It "RQ3 <HostName>: exits 1 when a step fails, with OZO and OZOFiles loaded by #Requires" {
         $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $script:GoodFolders -Feature "Superseded"
-        $Run.Out | Should -Match "(?m)^STUB MODULE OZOFiles 1\.3\.0 "
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZOFiles " + [Regex]::Escape([String]$script:DevModuleVersion["OZOFiles"]) + " ")
         $Run.Out | Should -Match "(?m)^LOG Error: Feature: Failed\. "
         $Run.Out | Should -Match "(?m)^LOG Error: Summary: Failed\. "
         $Run.Out | Should -Not -Match "STUB: unexpected"
@@ -184,7 +194,7 @@ Describe "Module prerequisites and exit codes under #Requires, in a -File child 
         $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $Folders
         # The child loaded the bad logger and the development modules, so the failure is the injected one
         $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape((Join-Path -Path $script:BadLoggerFolder -ChildPath "OZOLogger\1.2.1")) + "\s*$")
-        $Run.Out | Should -Match "(?m)^STUB MODULE OZO 1\.10\.0 "
+        $Run.Out | Should -Match ("(?m)^STUB MODULE OZO " + [Regex]::Escape([String]$script:DevModuleVersion["OZO"]) + " ")
         $Run.Out | Should -Match "injected logger failure"
         # The run stopped there: no step ran and the runner never finished
         $Run.Out | Should -Not -Match "(?m)^STUB CALLED Get-WindowsOptionalFeature\s*$"
