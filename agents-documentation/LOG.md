@@ -1,5 +1,14 @@
 # Session log
 
+## 2026-12-24 (1.0.4 prepared: OZO-Lab v2.1.1 default, GPL-3.0-only)
+
+Agents: the consultant.
+- Release pin moved to OZO-Lab v2.1.1 (`a3c9e77…`), user agent 1.0.4,
+  `.VERSION` 1.0.4; GPL-3.0-only (LICENSE copied from OZOFiles, wording from
+  OZO-GitHub-Backup). Tests updated (Script.Tests version, release-step
+  marker, licence lines; Prerequisites.Tests user agent).
+- 504 passed, 2 skipped on 7.6.11 and 5.1. Not yet released.
+
 ## 2026-12-23 (tests: no exact module version pins)
 
 Agents: the consultant, Pshelly (fix), Contesta (audit and official run).
