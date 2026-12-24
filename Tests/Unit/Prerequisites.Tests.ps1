@@ -1829,7 +1829,7 @@ Describe "ozo-lab-implement-prerequisites" {
         }
         It "sends this script's User-Agent, with its version, on every download" {
             $null = Invoke-Run -Parameters $script:Parameters
-            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.3" }
+            Should -Invoke -CommandName Save-OZODownload -Times 6 -Exactly -ParameterFilter { $UserAgent -eq "ozo-lab-implement-prerequisites/1.0.4" }
         }
         It "security: downloads only into its admin-only temporary folder or the lab folder's ISO folder, never into a Downloads folder (consolidation rule L4)" {
             $null = Invoke-Run -Parameters $script:Parameters

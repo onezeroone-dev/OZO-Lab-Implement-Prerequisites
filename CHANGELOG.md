@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-24|1.0.4|Changed: `-Customization` downloads the OZO Lab release v2.1.1 by default, pinned to its commit `a3c9e77aa3532a792abcd0755fafd15abe585051`. Its domain controller installs OZOFiles 1.4.0.|
+|2026-Dec-24|1.0.4|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.4`.|
+|2026-Dec-24|1.0.4|Changed: the script is now released under the GNU General Public License, version 3 only (GPL-3.0-only). Earlier versions keep the GNU General Public License, version 2 only (GPL-2.0-only).|
 |2026-Dec-19|1.0.3|Fixed: when an unexpected error stops the run, for example when OZOLogger can't write an event, the script writes the results of any steps that ran, then the error, and exits with `1`. It used to carry on and exit with `0`, or, if only the last log entry failed, with the code from the results, such as `3010`. Runs without an unexpected error exit with `0`, `3010` or `1` as before.|
 |2026-Dec-19|1.0.3|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.3`.|
 |2026-Dec-19|1.0.2|Changed: `-Customization` downloads the OZO Lab release v2.1.0 by default, pinned to its commit `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`.|

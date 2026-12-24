@@ -241,18 +241,18 @@ Describe "Script file" {
 }
 
 Describe "PSScriptInfo" {
-    It "has version 1.0.3 and its own GUID, not the old scripts' GUIDs" {
-        $script:Text | Should -Match '(?m)\.VERSION 1\.0\.3\r?$'
+    It "has version 1.0.4 and its own GUID, not the old scripts' GUIDs" {
+        $script:Text | Should -Match '(?m)\.VERSION 1\.0\.4\r?$'
         $script:Text | Should -Match '\.GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b'
         $script:Text | Should -Not -Match '2a8769c1-6be2-44f3-ae17-47b4138ea2fa|63ebd3a1-0d72-4090-9226-10db30d2e82f'
     }
     It "points <_> at the OZO-Lab-Implement-Prerequisites repository" -ForEach @("LICENSEURI", "PROJECTURI", "RELEASENOTES") {
         $script:Text | Should -Match ("(?m)\." + $_ + " https://github\.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites(/\S*)?\r?$")
     }
-    It "has the author, company and GPL-2.0-only copyright lines" {
+    It "has the author, company and GPL-3.0-only copyright lines" {
         $script:Text | Should -Match '\.AUTHOR Andy Lievertz <alievertz@onezeroone\.dev>'
         $script:Text | Should -Match '\.COMPANYNAME One Zero One'
-        $script:Text | Should -Match ('(?m)^    \.COPYRIGHT ' + [Regex]::Escape('Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 2 only (GPL-2.0-only).') + '\r?$')
+        $script:Text | Should -Match ('(?m)^    \.COPYRIGHT ' + [Regex]::Escape('Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 3 only (GPL-3.0-only).') + '\r?$')
     }
     It "leaves .EXTERNALMODULEDEPENDENCIES empty, because the modules are in the PowerShell Gallery and #Requires carries them" {
         # Publish-Script leaves the modules named in .EXTERNALMODULEDEPENDENCIES out of the published dependencies, so Install-Script wouldn't install them
@@ -332,8 +332,8 @@ Describe "Parameters and help" {
         @{ Name = "WinAdkPath"; Default = '""' }
         @{ Name = "LabPath"; Default = '(Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab")' }
         @{ Name = "LabZipPath"; Default = '""' }
-        @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.0"' }
-        @{ Name = "LabReleaseCommit"; Default = '"5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605"' }
+        @{ Name = "LabReleaseUri"; Default = '"https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.1"' }
+        @{ Name = "LabReleaseCommit"; Default = '"a3c9e77aa3532a792abcd0755fafd15abe585051"' }
     ) {
         $Parameter = $script:ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $Name }
         $Parameter.DefaultValue.Extent.Text | Should -Be $Default
@@ -372,9 +372,10 @@ Describe "Parameters and help" {
         ($script:Help.relatedLinks | Out-String) | Should -Match "github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites"
         ($script:Help.alertSet | Out-String) | Should -Match "Administrator"
     }
-    It "has the copyright and GPL-2.0-only notice in .NOTES, and nothing after it" {
+    It "has the copyright and GPL-3.0-only notice in .NOTES, and nothing after it" {
         $Notes = ($script:Help.alertSet | Out-String) -replace '\s+', ' '
-        $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only."))
+        $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-3.0-only."))
+        $Notes | Should -Match ([Regex]::Escape("https://www.gnu.org/licenses/gpl-3.0.html"))
         $Notes.Trim() | Should -Match "for details\.$"
     }
     It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "LinuxISOs", "CustomISOPaths") {
@@ -395,7 +396,7 @@ Describe "Parameters and help" {
         # The line after the marker must declare the -LabReleaseCommit parameter
         $Lines[[Array]::IndexOf($Lines, $Marker[0]) + 1] | Should -Match '\[String\]\$LabReleaseCommit\b'
         $Marker[0] | Should -Not -Match "SET-AT-RELEASE"
-        $Marker[0] | Should -Match "v2\.1\.0"
+        $Marker[0] | Should -Match "v2\.1\.1"
         $Marker[0] | Should -Match "commit SHA"
     }
     It "names in the -Member help each refused account and RID, local groups, and the warning not to give it a group" {
