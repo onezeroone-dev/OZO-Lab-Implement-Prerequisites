@@ -1,16 +1,17 @@
 # Status
 
-Last handoff: 2026-12-24
+Last handoff: 2026-12-25
 
-**1.0.4 is on `development`, not released** (2026-12-24, the consultant):
-`-LabReleaseUri`/`-LabReleaseCommit` default to OZO-Lab **v2.1.1**
-(`a3c9e77aa3532a792abcd0755fafd15abe585051`; its DC installs OZOFiles 1.4.0),
-user agent `ozo-lab-implement-prerequisites/1.0.4`, and the switch to
-**GPL-3.0-only** (LICENSE, `.COPYRIGHT`, `.NOTES`, README, Script.Tests
-licence and version assertions). Unit suite: 504 passed, 2 skipped (RQ4 on
-5.1), on pwsh 7.6.11 and 5.1 (the consultant's run; Contesta not yet).
-OZO-Lab v2.1.1 itself was verified by a real build from its development
-branch (OZO-Lab STATUS); the 1.0.4 default download path is not yet run.
+**1.0.4 is on `development`, ready to release** (2026-12-25): `-LabReleaseUri`/
+`-LabReleaseCommit` default to OZO-Lab **v2.1.1**
+(`a3c9e77aa3532a792abcd0755fafd15abe585051`, checked against the tag and
+`git ls-remote`; its DC installs OZOFiles 1.4.0), user agent
+`ozo-lab-implement-prerequisites/1.0.4`, and **GPL-3.0-only** (LICENSE,
+`.COPYRIGHT`, `.NOTES`, README). **Contesta's official run: green and sound**
+(2026-12-25, after Pshelly closed her licence-test finding): 506 passed,
+2 skipped (RQ4 on 5.1, by design) on pwsh 7.6.11 and 5.1, also
+`-NonInteractive`; PSSA 0; every pin, version and licence mutant killed
+(LOG.md). The 1.0.4 default download path is not yet run for real.
 
 **Released: v1.0.3** (2026-12-19, PR #4, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3): the exit-0 fix. An exception escaping the runner (`::new()` or `Run()`, e.g. the logger's `Write` throwing) made a `-File` run exit 0; `# MAIN` is now a `Try`/`Catch` that writes any results, sets exit 1 and rethrows (D33; the human chose exit 1 even when only the final log write fails). **On the PowerShell Gallery, signed and verified** 2026-12-19: the human published with OZO-Publish-PowerShell 2.1.1 (its first live run); `-VerifyOnly` "Verified" (exit 0), and the consultant's nupkg check passed (id and version 1.0.3, dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1, signature Valid and timestamped, signed file = `git archive` of `v1.0.3` + CRLF + signature block). **Contesta's audit: green and sound**; final run 504 passed, 2 skipped (RQ4 on 5.1) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every mutant killed after Pshelly's follow-up tests (LOG.md). Commela reviewed the wording.
 
@@ -26,13 +27,11 @@ None.
 
 ## Next steps
 
-1. **Release 1.0.4:** Contesta's official run (`pwsh -NoProfile -File
-   .\Tests\Invoke-UnitTests.ps1` and the 5.1 equivalent; audit the changed
-   pin, version and licence tests), then `merge-release` (tag `v1.0.4`;
-   the human approves drafts), then the human publishes with
-   OZO-Publish-PowerShell 2.0.0 or later and the consultant verifies the
-   nupkg (signature, version, dependencies) as for 1.0.3 (LOG.md).
-   Optional later: a `-Customization` run that downloads v2.1.1 by default.
+1. **Release 1.0.4:** `merge-release` (tag `v1.0.4`; the human approves
+   the drafts), then the human publishes with OZO-Publish-PowerShell 2.0.0
+   or later and the consultant verifies the nupkg (signature, version,
+   dependencies) as for 1.0.3 (LOG.md). Contesta's run is done. Optional
+   later: a `-Customization` run that downloads v2.1.1 by default.
 2. **Optional, Pshelly (Contesta's note, 2026-12-19):** an AST test that the
    script never sets `$global:ConfirmPreference` (today only the breakage
    it would cause catches it).

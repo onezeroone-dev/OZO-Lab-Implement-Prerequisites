@@ -1,5 +1,12 @@
 # Session log
 
+## 2026-12-25 (consultant: 1.0.4 release prep, overnight; Contesta green and sound)
+
+- Agents: the consultant, Contesta (audit, twice), Pshelly (licence tests, entry below).
+- Contesta's first run at the 1.0.4 commit: 504 passed, 2 skipped (RQ4 on 5.1), exit 0 on 7.6.11 and 5.1, both also `-NonInteractive`; PSSA 0. Mutants (scratch, fresh process): ILP104-P1 old SHA, P2 old URI, P3 old RELEASE STEP comment, U1 UA 1.0.3, V1 `.VERSION` 1.0.3, V2 both 1.0.3, L1 old `.COPYRIGHT`, L2 old `.NOTES`, L4 `.COPYRIGHT` "or later": all killed; **L3** (`.NOTES` "or (at your option) any later version", SPDX kept) **survived** (low), plus a note that no test read LICENSE or README. Pshelly fixed both (entry below).
+- Contesta's confirm run after the fix: 506 passed, 2 skipped, exit 0 on all four commands; PSSA 0. Mutants: L3 rerun, L5 ("version 3." without "only"), L6 (adds "any later version"), R1 (README back to GPL-2.0), R2 (README adds later-version grant), C1 (LICENSE GPL-2.0), C2 (LICENSE empty): all killed. Verdict: green and sound, ready for release. A LICENSE cut short after its header would still pass; judged not worth a brittle hash pin.
+- The consultant refreshed three working copies that were LF despite `eol=crlf` (LICENSE, STATUS.md, the onboarding plan; Contesta's note); index unchanged.
+
 ## 2026-12-25 (Pshelly: licence tests after Contesta's 1.0.4 audit; not committed)
 
 Agents: Pshelly. Test-only; the script is unchanged.
