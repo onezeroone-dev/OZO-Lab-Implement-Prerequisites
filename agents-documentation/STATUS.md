@@ -2,7 +2,7 @@
 
 Last handoff: 2026-12-25
 
-**Released: v1.0.4** (2026-12-25, PR #5, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4; **not yet on the Gallery**: the human publishes, then the consultant verifies the nupkg): `-LabReleaseUri`/
+**Released: v1.0.4** (2026-12-25, PR #5, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4; **on the PowerShell Gallery, signed and verified** the same day: the consultant's nupkg check passed, LOG.md): `-LabReleaseUri`/
 `-LabReleaseCommit` default to OZO-Lab **v2.1.1**
 (`a3c9e77aa3532a792abcd0755fafd15abe585051`, checked against the tag and
 `git ls-remote`; its DC installs OZOFiles 1.4.0), user agent
@@ -27,10 +27,8 @@ None.
 
 ## Next steps
 
-1. **Publish 1.0.4** (released on GitHub 2026-12-25): the human publishes with OZO-Publish-PowerShell 2.0.0
-   or later and the consultant verifies the nupkg (signature, version,
-   dependencies) as for 1.0.3 (LOG.md). Contesta's run is done. Optional
-   later: a `-Customization` run that downloads v2.1.1 by default.
+1. **Optional later:** a `-Customization` run that downloads v2.1.1 by
+   default (1.0.4 is released and verified on the Gallery, 2026-12-25).
 2. **Optional, Pshelly (Contesta's note, 2026-12-19):** an AST test that the
    script never sets `$global:ConfirmPreference` (today only the breakage
    it would cause catches it).

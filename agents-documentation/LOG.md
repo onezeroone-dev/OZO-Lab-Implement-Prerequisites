@@ -4,7 +4,7 @@
 
 - Agents: the consultant. The human approved the drafts.
 - PR #5 squash-merged as `9f94159ec9e00a9c560dc1a9f723b479580069b5`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4 (tag checked: points at the merge commit). `development` rebuilt from `main` and force-pushed with lease.
-- Next: the human publishes to the Gallery; the consultant verifies the nupkg.
+- The human published to the PowerShell Gallery. The consultant's nupkg check passed: id `ozo-lab-implement-prerequisites`, version 1.0.4; dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1 = `#Requires`; signature Valid, thumbprint 19427FB7..., timestamped; script = `git -c core.autocrlf=false archive v1.0.4` + CRLF + signature block.
 
 ## 2026-12-25 (consultant: 1.0.4 release prep, overnight; Contesta green and sound)
 
