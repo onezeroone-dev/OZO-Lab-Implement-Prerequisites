@@ -25,7 +25,7 @@ They're in git history if needed.
   `#Requires` and mock every OZO function. After Contesta's audit fixes
   (Pshelly, 2026-12-05): still 308/308 on all three, exit 0. After the
   follow-ups from Contesta's notes (Pshelly, 2026-12-05): still 308/308 on
-  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes. **Verified** 2026-12-10 (Pshelly, after Contesta's findings): 446/446 on 7 and 5.1, exit 0; PSSA 0.
+  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes. **Verified** 2026-12-10 (Pshelly, after Contesta's findings): 446/446 on 7 and 5.1, exit 0; PSSA 0. **Verified** 2026-12-25 (Pshelly, licence tests added): 508 tests, 506 passed and 2 skipped (the by-design 5.1 RQ4 refusal cases) on 7 and 5.1, exit 0; PSSA 0.
 - **`$script:` inside a mock body or filter is the script under test's scope,** so a test's own `$script:` variable isn't set there (StrictMode throws). `$script:LabPath` only works because the script has a parameter of that name. Pass values through `Get-OZOTestState`. **Verified** 2026-12-10.
 - General PowerShell and Pester pitfalls, including how to start the 5.1 run correctly, are in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` (moved there 2026-12-05). Only this project's specifics stay here.
 - The help-text tests match **key phrases**, not whole sentences (for example
@@ -59,9 +59,9 @@ They're in git history if needed.
 
 ## Architecture and key facts
 
-- Version 1.0.3. `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
+- Version 1.0.4 (`.VERSION`, line 6; not yet released). `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
   OZOLogger 1.2.1, `-RunAsAdministrator`
-  (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-19.
+  (`ozo-lab-implement-prerequisites.ps1:1-3`, unchanged since 1.0.3). **Verified** 2026-12-25 (Pshelly).
 - **Shared functions (1.0.1, consolidation Phase 2, D31):** downloads go
   through `Save-OZODownload` (User-Agent `ozo-lab-implement-prerequisites/<ver>`,
   the class's `UserAgent` property; bump it with `.VERSION`); the desktop

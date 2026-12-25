@@ -1,5 +1,14 @@
 # Session log
 
+## 2026-12-25 (Pshelly: licence tests after Contesta's 1.0.4 audit; not committed)
+
+Agents: Pshelly. Test-only; the script is unchanged.
+- Why: Contesta's audit (green and sound) found the .NOTES test checked only the SPDX line and URL, so an "or later" permission sentence survived (mutant L3, low), and no test read LICENSE or the README's licence section (note).
+- `Tests/Unit/Script.Tests.ps1`: the .NOTES test now requires "... Free Software Foundation, version 3 only." and refuses `any later version|GPL-3\.0-or-later` (no bare "or later": .NOTES rightly says "OZO module (1.10.0 or later)"). New `Describe "Licence"`: LICENSE starts with "GNU GENERAL PUBLIC LICENSE" and has "Version 3, 29 June 2007"; README has "GPL-3.0-only" and neither refused phrase.
+- Mutants (scratch copy in `%TEMP%`, removed), all killed: L3 (.NOTES "either version 3 ... or (at your option) any later version"); L3b (.NOTES keeps "version 3 only." and adds "GPL-3.0-or-later", kills the `-Not`); LICENSE = `git show v1.0.3:LICENSE` (GPL-2: title passes, "Version 3, 29 June 2007" fails); LICENSE first line "MIT License" (title fails); README "or (at your option) any later version"; README "GPL-3.0-only" to "GPL-3.0-or-later" and to "GPLv3" (positive fails); README keeps "GPL-3.0-only" and adds "GPL-3.0-or-later" (`-Not` fails). Unmutated: 3/3 pass.
+- KNOWLEDGE.md: "Version 1.0.3" fact corrected to 1.0.4 (`#Requires` unchanged).
+- Results, unelevated, ZA-XPS-8940: 506 passed, 2 skipped, 0 failed, exit 0 on pwsh 7.6.11 and Windows PowerShell 5.1; PSSA 1.25.0 with the repo settings: 0. Skips: the by-design 5.1 RQ4 refusal cases.
+
 ## 2026-12-24 (1.0.4 prepared: OZO-Lab v2.1.1 default, GPL-3.0-only)
 
 Agents: the consultant.

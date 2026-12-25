@@ -264,6 +264,24 @@ Describe "PSScriptInfo" {
     }
 }
 
+Describe "Licence" {
+    BeforeAll {
+        # Get the repository root
+        $script:RepoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..")).ProviderPath
+    }
+    It "ships the GNU GPL version 3 text in LICENSE" {
+        $License = Get-Content -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath "LICENSE") -Raw
+        $License.TrimStart() | Should -Match '^GNU GENERAL PUBLIC LICENSE'
+        $License | Should -Match ([Regex]::Escape("Version 3, 29 June 2007"))
+    }
+    It "says GPL-3.0-only in the README, with no 'or later' grant" {
+        # Not a bare "or later": the README rightly says "version 1.10.0 or later" for the modules
+        $Readme = (Get-Content -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath "README.md") -Raw) -replace '\s+', ' '
+        $Readme | Should -Match ([Regex]::Escape("GPL-3.0-only"))
+        $Readme | Should -Not -Match 'any later version|GPL-3\.0-or-later'
+    }
+}
+
 Describe "Parameters and help" {
     BeforeAll {
         $script:Help = Get-Help -Name $script:ScriptUnderTest -Full
@@ -376,6 +394,10 @@ Describe "Parameters and help" {
         $Notes = ($script:Help.alertSet | Out-String) -replace '\s+', ' '
         $Notes | Should -Match ([Regex]::Escape("Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-3.0-only."))
         $Notes | Should -Match ([Regex]::Escape("https://www.gnu.org/licenses/gpl-3.0.html"))
+        # The permission sentence must grant version 3 only; the SPDX line alone would let an "or later" clause survive
+        $Notes | Should -Match ([Regex]::Escape("General Public License as published by the Free Software Foundation, version 3 only."))
+        # Not a bare "or later": .NOTES rightly says "OZO module (1.10.0 or later)"
+        $Notes | Should -Not -Match 'any later version|GPL-3\.0-or-later'
         $Notes.Trim() | Should -Match "for details\.$"
     }
     It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "LinuxISOs", "CustomISOPaths") {
