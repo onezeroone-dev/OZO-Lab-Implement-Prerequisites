@@ -1,5 +1,11 @@
 # Session log
 
+## 2026-12-25 (consultant: v1.0.4 released)
+
+- Agents: the consultant. The human approved the drafts.
+- PR #5 squash-merged as `9f94159ec9e00a9c560dc1a9f723b479580069b5`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4 (tag checked: points at the merge commit). `development` rebuilt from `main` and force-pushed with lease.
+- Next: the human publishes to the Gallery; the consultant verifies the nupkg.
+
 ## 2026-12-25 (consultant: 1.0.4 release prep, overnight; Contesta green and sound)
 
 - Agents: the consultant, Contesta (audit, twice), Pshelly (licence tests, entry below).
