@@ -166,7 +166,7 @@ Neither mode is the default: you must give `-Customization` or `-Installation`.
 |`WinAdkPath`|Customization|Specifies where to save the Windows ADK installer. The path only receives a copy for you to keep; see [Downloads](#downloads).|No copy; the installer is used in a new temporary folder, removed when the script ends|
 |`LabPath`|Customization|Specifies the folder for the OZO Lab release. The alias is `OZOADLabPath`.|`$Env:SystemDrive\ozo-lab`|
 |`LabZipPath`|Customization|Specifies where to save the OZO Lab release archive while it is extracted. The path only receives a copy for you to keep; see [Downloads](#downloads). The alias is `OZOADLabZipPath`.|No copy; the archive is used in a new temporary folder, removed when the script ends|
-|`LabReleaseUri`|Customization|Specifies the GitHub API URI of the OZO Lab release to download. The alias is `OZOADLabZipUri`.|The release this version of the script was tested with (`v2.1.0`)|
+|`LabReleaseUri`|Customization|Specifies the GitHub API URI of the OZO Lab release to download. The alias is `OZOADLabZipUri`.|The release this version of the script was tested with (`v2.1.1`)|
 |`LabReleaseCommit`|Customization|Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits. If you change `-LabReleaseUri`, give the matching commit too.|The commit of the tested release|
 |`EvaluationISOs`|Customization|Specifies the evaluation ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a URI, or a hashtable with the keys `Uri` and `Sha256`.|Windows 11 Enterprise and Windows Server 2025 evaluation, build 26100.1742, with their SHA-256 hashes|
 |`LinuxISOs`|Customization|Specifies the Linux ISOs to download into the ISO folder under `-LabPath`, as a hashtable of file names and sources. Each source is a hashtable with the keys `Uri` (a URI, or a list of URIs to try in order) and `Sha256` (required).|AlmaLinux 10.3 as `almalinux.iso` and Debian 13.8.0 as `debian.iso`, with their SHA-256 hashes|
@@ -431,7 +431,7 @@ See [the OZO Lab Implement Prerequisites change log](CHANGELOG.md).
 ## License
 Copyright (C) 2025-2026 Andy Lievertz.
 
-This script is free software, released under the [GNU General Public License, version 2 only (GPL-2.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 11 and 12 of the licence.
+This script is free software, released under the [GNU General Public License, version 3 only (GPL-3.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 15 and 16 of the licence. Version 1.0.4 is the first release under version 3; versions 1.0.3 and earlier were released under version 2 of the licence, and keep the licence they shipped with.
 
 ## Trademarks
 AlmaLinux is a trademark of the AlmaLinux OS Foundation. Debian is a registered trademark owned by Software in the Public Interest, Inc. Linux is the registered trademark of Linus Torvalds in the U.S. and other countries. Active Directory, Hyper-V, Microsoft Entra ID, PowerShell, Windows and Windows Server are trademarks of the Microsoft group of companies. GitHub is a trademark of GitHub, Inc. Claude and Claude Code are trademarks of Anthropic. This project isn't affiliated with, sponsored by or endorsed by any of these organisations; their names are used only to identify the software that the script works with or was built with.

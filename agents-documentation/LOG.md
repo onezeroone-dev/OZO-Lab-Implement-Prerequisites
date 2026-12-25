@@ -1,5 +1,43 @@
 # Session log
 
+## 2026-12-25 (consultant: 1.0.4 release prep, overnight; Contesta green and sound)
+
+- Agents: the consultant, Contesta (audit, twice), Pshelly (licence tests, entry below).
+- Contesta's first run at the 1.0.4 commit: 504 passed, 2 skipped (RQ4 on 5.1), exit 0 on 7.6.11 and 5.1, both also `-NonInteractive`; PSSA 0. Mutants (scratch, fresh process): ILP104-P1 old SHA, P2 old URI, P3 old RELEASE STEP comment, U1 UA 1.0.3, V1 `.VERSION` 1.0.3, V2 both 1.0.3, L1 old `.COPYRIGHT`, L2 old `.NOTES`, L4 `.COPYRIGHT` "or later": all killed; **L3** (`.NOTES` "or (at your option) any later version", SPDX kept) **survived** (low), plus a note that no test read LICENSE or README. Pshelly fixed both (entry below).
+- Contesta's confirm run after the fix: 506 passed, 2 skipped, exit 0 on all four commands; PSSA 0. Mutants: L3 rerun, L5 ("version 3." without "only"), L6 (adds "any later version"), R1 (README back to GPL-2.0), R2 (README adds later-version grant), C1 (LICENSE GPL-2.0), C2 (LICENSE empty): all killed. Verdict: green and sound, ready for release. A LICENSE cut short after its header would still pass; judged not worth a brittle hash pin.
+- The consultant refreshed three working copies that were LF despite `eol=crlf` (LICENSE, STATUS.md, the onboarding plan; Contesta's note); index unchanged.
+
+## 2026-12-25 (Pshelly: licence tests after Contesta's 1.0.4 audit; not committed)
+
+Agents: Pshelly. Test-only; the script is unchanged.
+- Why: Contesta's audit (green and sound) found the .NOTES test checked only the SPDX line and URL, so an "or later" permission sentence survived (mutant L3, low), and no test read LICENSE or the README's licence section (note).
+- `Tests/Unit/Script.Tests.ps1`: the .NOTES test now requires "... Free Software Foundation, version 3 only." and refuses `any later version|GPL-3\.0-or-later` (no bare "or later": .NOTES rightly says "OZO module (1.10.0 or later)"). New `Describe "Licence"`: LICENSE starts with "GNU GENERAL PUBLIC LICENSE" and has "Version 3, 29 June 2007"; README has "GPL-3.0-only" and neither refused phrase.
+- Mutants (scratch copy in `%TEMP%`, removed), all killed: L3 (.NOTES "either version 3 ... or (at your option) any later version"); L3b (.NOTES keeps "version 3 only." and adds "GPL-3.0-or-later", kills the `-Not`); LICENSE = `git show v1.0.3:LICENSE` (GPL-2: title passes, "Version 3, 29 June 2007" fails); LICENSE first line "MIT License" (title fails); README "or (at your option) any later version"; README "GPL-3.0-only" to "GPL-3.0-or-later" and to "GPLv3" (positive fails); README keeps "GPL-3.0-only" and adds "GPL-3.0-or-later" (`-Not` fails). Unmutated: 3/3 pass.
+- KNOWLEDGE.md: "Version 1.0.3" fact corrected to 1.0.4 (`#Requires` unchanged).
+- Results, unelevated, ZA-XPS-8940: 506 passed, 2 skipped, 0 failed, exit 0 on pwsh 7.6.11 and Windows PowerShell 5.1; PSSA 1.25.0 with the repo settings: 0. Skips: the by-design 5.1 RQ4 refusal cases.
+
+## 2026-12-24 (1.0.4 prepared: OZO-Lab v2.1.1 default, GPL-3.0-only)
+
+Agents: the consultant.
+- Release pin moved to OZO-Lab v2.1.1 (`a3c9e77…`), user agent 1.0.4,
+  `.VERSION` 1.0.4; GPL-3.0-only (LICENSE copied from OZOFiles, wording from
+  OZO-GitHub-Backup). Tests updated (Script.Tests version, release-step
+  marker, licence lines; Prerequisites.Tests user agent).
+- 504 passed, 2 skipped on 7.6.11 and 5.1. Not yet released.
+
+## 2026-12-23 (tests: no exact module version pins)
+
+Agents: the consultant, Pshelly (fix), Contesta (audit and official run).
+- `#Requires` tests pinned OZO 1.10.0 and OZOFiles 1.3.0 and went red when OZO 1.11.0 and OZOFiles 1.4.0 were released (28 failures across five callers). They now read the version from each dev manifest and the minimum from the script's `#Requires` (KNOWLEDGE.md note); the base-path check is kept. Test-only; the script is unchanged.
+- Results (Contesta, unelevated, pwsh 7.6.11 and 5.1.26100): 504 passed, 2 skipped, exit 0 in both editions; PSSA 0 on the changed file. Skips: the by-design 5.1 refusal cases.
+- Mutants: Pshelly on OZO-Lab-Create-VMs, all killed: #Requires minimum above dev; same-version copy ahead in PSModulePath; 1.99.0 copy ahead. Contesta: MC1 (Support-Doctor, bare `OZO` in #Requires) killed; MC2 (Installer-Customizer, dev OZO 1.12.0) survived as intended, a control; MC3 (Installer-Customizer, #Requires equal to dev) RQ1 passes, >= holds.
+- Open, optional: the `#Requires` minimums are still hard-coded in a few tests by design (OZOFiles STATUS step 3).
+
+## 2026-12-19 (consultant: v1.0.3 released, published and verified on the Gallery)
+
+- Agents: the consultant (bug confirmed in a scratch -File child, 5.1 and 7: logger Write throwing at `Run()`'s start exited 0), Pshelly (fix and tests), Contesta (audit, green), Commela (wording). Decision D33 (the human): exit 1 even when only the final log write fails.
+- Contesta's three follow-up tests added by Pshelly; each kills its mutant (M5, M6, M7); the consultant proved the D33 test against a keep-3010 mutant ("Expected 1, but got 3010"). Final: 504 passed, 2 skipped, 0 failed on all four commands; PSSA 0.
+- Committed `e9079a6`; PR #4 squash-merged as `6cb2f6a`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3 (tag verified on the merge commit); `development` rebuilt from `main`. The human published with OZO-Publish-PowerShell 2.1.1 (its first live run; the human saw no exit code, normal for PowerShell); `-VerifyOnly` Verified (exit 0) and the consultant's nupkg check passed (id/version 1.0.3, deps OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1, signature Valid and timestamped, signed bytes = `git archive` of the tag + CRLF + signature block).
 ## 2026-12-19 (Contesta: audit of the 1.0.3 exit-0 fix, not committed)
 
 - Agents: Contesta. Verdict: **green and sound** for what the new tests claim; three paths of the `# MAIN` `Catch` are untested (below). Ready to commit and release as 1.0.3 as is, or after Pshelly adds the two tests.

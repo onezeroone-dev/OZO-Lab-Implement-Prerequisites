@@ -1,17 +1,21 @@
 # Status
 
-Last handoff: 2026-12-19
+Last handoff: 2026-12-25
 
-**Released: v1.0.2** (2026-12-19, PR #3, merge `6547462`, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.2; **on the PowerShell Gallery, signed and verified** 2026-12-19: `-VerifyOnly` Verified and the consultant's nupkg check passed) (the human approved folding in
-the Confirm fix, 2026-12-19): the default OZO-Lab release is v2.1.0
-(`5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605`), and 5.1's per-folder
-"Create Directory" prompts during `-Customization` are fixed (D32).
-**Contesta's audit (2026-12-19, two runs): green and sound,** 496 passed and
-2 skipped (RQ4) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every
-mutant caught (LOG.md). Commela reviewed the CHANGELOG rows and D32.
+**1.0.4 is on `development`, ready to release** (2026-12-25): `-LabReleaseUri`/
+`-LabReleaseCommit` default to OZO-Lab **v2.1.1**
+(`a3c9e77aa3532a792abcd0755fafd15abe585051`, checked against the tag and
+`git ls-remote`; its DC installs OZOFiles 1.4.0), user agent
+`ozo-lab-implement-prerequisites/1.0.4`, and **GPL-3.0-only** (LICENSE,
+`.COPYRIGHT`, `.NOTES`, README). **Contesta's official run: green and sound**
+(2026-12-25, after Pshelly closed her licence-test finding): 506 passed,
+2 skipped (RQ4 on 5.1, by design) on pwsh 7.6.11 and 5.1, also
+`-NonInteractive`; PSSA 0; every pin, version and licence mutant killed
+(LOG.md). The 1.0.4 default download path is not yet run for real.
 
-Before it: v1.0.1 (2026-12-18, signed and
-verified). 1.0.0 before it. The Live set has never run.
+**Released: v1.0.3** (2026-12-19, PR #4, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.3): the exit-0 fix. An exception escaping the runner (`::new()` or `Run()`, e.g. the logger's `Write` throwing) made a `-File` run exit 0; `# MAIN` is now a `Try`/`Catch` that writes any results, sets exit 1 and rethrows (D33; the human chose exit 1 even when only the final log write fails). **On the PowerShell Gallery, signed and verified** 2026-12-19: the human published with OZO-Publish-PowerShell 2.1.1 (its first live run); `-VerifyOnly` "Verified" (exit 0), and the consultant's nupkg check passed (id and version 1.0.3, dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1, signature Valid and timestamped, signed file = `git archive` of `v1.0.3` + CRLF + signature block). **Contesta's audit: green and sound**; final run 504 passed, 2 skipped (RQ4 on 5.1) on 7.6.11 and 5.1, also `-NonInteractive`; PSSA 0; every mutant killed after Pshelly's follow-up tests (LOG.md). Commela reviewed the wording.
+
+Before it: v1.0.2 (2026-12-19, OZO-Lab v2.1.0 default and the 5.1 Confirm fix, D32), v1.0.1 (2026-12-18), 1.0.0. All signed and verified on the Gallery. The Live set has never run.
 
 Part of the OZO Lab rework (decisions and release order:
 `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`; cross-repo
@@ -23,34 +27,26 @@ None.
 
 ## Next steps
 
-1. **Suspected exit-0 bug (found 2026-12-19 by the consultant, Inferred, not run; the human wants it fixed in its own session, Pshelly then Contesta):**
-   `ozo-lab-implement-prerequisites.ps1:2450` calls `[OZOLabPrerequisites]::new(...)` at script level with no `Try`/`Catch`. A .NET or method exception or a strict-mode
-   error escaping a class constructor ends only that statement, and the script exits 0 (**Verified** in
-   OZO-Lab-Create-VMs 1.0.2; pitfall in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, "An exception
-   that escapes a class constructor"). Fix as OZO-Lab-Create-VMs 1.0.2 did (`Try`/`Catch`, `$global:LASTEXITCODE = 1`,
-   `$PSCmdlet.ThrowTerminatingError($_)`), and prove it with a test in a `-File` child of each edition (an in-process
-   Pester test can't see it). Patch release afterwards.
-   Here `$Runner.Run()` and `exit $Runner.ExitCode` are unguarded too.
-2. **Done:** 1.0.2 published and verified (2026-12-19).
-3. **The human rebuilds the AD lab from the Gallery** (OZO-Lab STATUS, step
-   2): that run is the first real test of the v2.1.0 default and of the
-   Confirm fix (run `-Customization` in Windows PowerShell 5.1: no per-folder
-   prompts expected).
-4. **Optional, Pshelly (Contesta's note, 2026-12-19):** an AST test that the
+1. **Release 1.0.4:** `merge-release` (tag `v1.0.4`; the human approves
+   the drafts), then the human publishes with OZO-Publish-PowerShell 2.0.0
+   or later and the consultant verifies the nupkg (signature, version,
+   dependencies) as for 1.0.3 (LOG.md). Contesta's run is done. Optional
+   later: a `-Customization` run that downloads v2.1.1 by default.
+2. **Optional, Pshelly (Contesta's note, 2026-12-19):** an AST test that the
    script never sets `$global:ConfirmPreference` (today only the breakage
    it would cause catches it).
-5. **The elevated Live run** (`Tests\Live`; the human): ownership at
+3. **The elevated Live run** (`Tests\Live`; the human): ownership at
    creation, `Set-Acl` propagation to existing children,
    `icacls /remove:g … /T`, the ADK check through
    `Test-OZOMicrosoftSignature` against real installers. If `:72` passes,
    Pshelly drops `CurrentUserSid` from the `NewSecureDirectory` post-check.
-6. **`-Installation`** for real, and the `-Member` prompt for a standard
+4. **`-Installation`** for real, and the `-Member` prompt for a standard
    domain user elevating with domain-admin credentials on the lab client.
-7. **Optional, low (Pshelly):** NoPropagateInherit in `TestGrant` is
+5. **Optional, low (Pshelly):** NoPropagateInherit in `TestGrant` is
    untested: non-admin operator, NoPropagateInherit variants of the
    inherit-only Modify entry (expect Changed) and the 0x116 entry (expect
    Satisfied, no `Set-Acl`).
-8. **D32 Revisit:** `Expand-Archive` can still ask once, for the zip, if the
+6. **D32 Revisit:** `Expand-Archive` can still ask once, for the zip, if the
    global `$ConfirmPreference` is Medium or Low; replacing it with
    `ZipFile::ExtractToDirectory` would end that (needs a path-traversal
    test).
@@ -61,6 +57,7 @@ None.
   rebuild ran 1.0.1's `-Customization` for real (it worked, with the Confirm
   prompts).
 - The Live set has never run.
+- 1.0.3's error path (exit 1 after an escaped exception) has run only in test children with a fake logger, never on a real host.
 
 ## Open questions
 

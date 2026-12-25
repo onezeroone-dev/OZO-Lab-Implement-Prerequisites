@@ -3,11 +3,11 @@
 #Requires -RunAsAdministrator
 
 <#PSScriptInfo
-    .VERSION 1.0.3
+    .VERSION 1.0.4
     .GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b
     .AUTHOR Andy Lievertz <alievertz@onezeroone.dev>
     .COMPANYNAME One Zero One
-    .COPYRIGHT Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 2 only (GPL-2.0-only).
+    .COPYRIGHT Copyright (C) 2025-2026 Andy Lievertz. Released under the GNU General Public License, version 3 only (GPL-3.0-only).
     .TAGS Hyper-V Lab ActiveDirectory ADK
     .LICENSEURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/blob/main/LICENSE
     .PROJECTURI https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites
@@ -123,7 +123,7 @@
     .NOTES
     Run this script in an Administrator PowerShell session (Windows PowerShell 5.1 or PowerShell 7) that a person is signed in to, not from a scheduled task or a service. It requires the OZO module (1.10.0 or later), the OZOFiles module (1.3.0 or later) and the OZOLogger module (1.2.1 or later). The customization mode downloads several gigabytes and installs the Windows ADK silently, so you don't see the ADK's licence terms; by running it, you accept them. The evaluation ISOs it downloads are Microsoft evaluation software, under Microsoft's licence terms; the README says where to read both. Only administrators can change the C:\ozo-lab folder; the operator can read all of it except Mount, and edit inside Builds\Windows Client, Builds\Windows Server, Builds\AlmaLinux and Builds\Debian. Run Windows System Image Manager as Administrator, because it writes its catalog next to the WIM, which the operator can only read. Downloads show a progress bar, except in a PowerShell session started with -NonInteractive; the progress isn't logged. Exit codes: 0 when every prerequisite is satisfied or nothing was changed, 3010 when a restart is needed, and 1 when a step fails or an unexpected error stops the run.
 
-    Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-2.0-only. This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License version 2 as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html for details.
+    Copyright (C) 2025-2026 Andy Lievertz. SPDX-License-Identifier: GPL-3.0-only. This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 only. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See https://www.gnu.org/licenses/gpl-3.0.html for details.
 #>
 
 # Parameters
@@ -145,9 +145,9 @@ Param (
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the Windows ADK installer.")][String]$WinAdkPath = "",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the folder for the OZO Lab release.")][Alias("OZOADLabPath")][ValidateNotNullOrEmpty()][String]$LabPath = (Join-Path -Path $Env:SystemDrive -ChildPath "ozo-lab"),
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies where to save the OZO Lab release archive while it is extracted.")][Alias("OZOADLabZipPath")][String]$LabZipPath = "",
-    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.0",
-    # RELEASE STEP: pinned to the full commit SHA of the OZO-Lab v2.1.0 tag (git rev-parse v2.1.0^{commit}). For a new OZO-Lab release, update -LabReleaseUri and this SHA together, and the tests that assert them.
-    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits.")][ValidateNotNullOrEmpty()][String]$LabReleaseCommit = "5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605",
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the GitHub API URI of the OZO Lab release to download.")][Alias("OZOADLabZipUri")][ValidateNotNullOrEmpty()][String]$LabReleaseUri = "https://api.github.com/repos/onezeroone-dev/OZO-Lab/releases/tags/v2.1.1",
+    # RELEASE STEP: pinned to the full commit SHA of the OZO-Lab v2.1.1 tag (git rev-parse v2.1.1^{commit}). For a new OZO-Lab release, update -LabReleaseUri and this SHA together, and the tests that assert them.
+    [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the commit that the OZO Lab release archive must contain, as at least its first 7 hexadecimal digits.")][ValidateNotNullOrEmpty()][String]$LabReleaseCommit = "a3c9e77aa3532a792abcd0755fafd15abe585051",
     [Parameter(Mandatory=$false,ParameterSetName="Customization",HelpMessage="Specifies the evaluation ISOs to download into the ISO folder under -LabPath, as a hashtable of file names and sources.")][ValidateNotNull()][Hashtable]$EvaluationISOs = @{
         "microsoft-windows-client-evaluation.iso" = @{
             Uri    = "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
@@ -223,7 +223,7 @@ Class OZOLabPrerequisites {
     Hidden [String] $RerunCommand = $null
     Hidden [String] $TempDirectory = $null
     # The User-Agent header that downloads send; the GitHub API refuses requests without one, and it names only this script and its version
-    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.3"
+    Hidden [String] $UserAgent = "ozo-lab-implement-prerequisites/1.0.4"
     # PROPERTIES: Hidden String Lists
     Hidden [System.Collections.Generic.List[String]] $MissingISOLabs = @()
     # PROPERTIES: Booleans
