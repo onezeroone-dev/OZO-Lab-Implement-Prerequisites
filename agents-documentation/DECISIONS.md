@@ -251,3 +251,22 @@ supersedes the old one, and note that in the old entry.
 - **OZOLogger is listed ahead of OZOFiles** so OZOFiles' own minimum is met by the exact logger and one logger loads (Pshelly's design; mutants prove the order is tested).
 - **Independent, for review:** `.NOTES` names the exact versions (the script changes with every pin anyway, and `Get-Help` is the only place a 5.1 operator can read the version the refusal leaves out; alternative: version-free like the README). The README troubleshooting entry gives `Install-Script -Name <script> -Force` only; PSResourceGet's `Install-PSResource -Reinstall` and `Update-Script` are not mentioned (alternative: add a sentence; parked in STATUS). The lead-in before the shared requirements sentences differs slightly between the three READMEs.
 - D34's "not built" is now built on `development`.
+- **Superseded in part by D36:** the OZOLogger pin is 1.2.2, not 1.2.1. The rest stands.
+- **Answered since (the human, plan decision 10, 2026-12-26):** the README troubleshooting entry now has one PSResourceGet sentence (`Install-PSResource -Name <script> -Reinstall`); `Update-Script` stays unmentioned.
+
+## D36: The OZOLogger pin is 1.2.2, not 1.2.1 (2026-12-26, the human; plan decision 8)
+
+- **Decided by the human:** OZOLogger 1.2.2 (GPL-3.0-only) was released first, and the script requires it exactly. This replaces the OZOLogger half of D35. OZO 1.11.0 and OZOFiles 1.4.0 stay, and the script is still 1.0.5, not yet released.
+- **Why:** the pinned logger is then GPL-3.0-only like the script, and it carries the truncation fix.
+- **Cost:** one more release before the three script releases.
+- **Not repeated:** the lab-VM install test. Only a version value changes; the clean-VM `Install-Script` from the real Gallery after the release covers the new value.
+- **Built (Pshelly):** line 2 of the script, `.NOTES`, the unreleased 1.0.5 CHANGELOG row, and the tests, which take OZOLogger from the tag `v1.2.2`. The tests' other-version fakes moved with the pin: newer 1.2.3, older 1.2.1 (a real version, and one 1.0.4 accepted). No other script logic changed.
+
+## D37: The test runner exits 1 on any failure, not the failure count (2026-12-26, the human)
+
+- **Decided by the human:** `Tests/Invoke-UnitTests.ps1` exits 1 when the run didn't pass, whatever the number of failures, and 0 when it passed, as before. Fixed now, so the three OZO Lab script repos' runners behave alike in this release (OZO-Lab-Customize-ISOs and OZO-Lab-Create-VMs changed the same day).
+- **Why:** it exited with the number of failed tests, test files and setup blocks. Git Bash, which is how agents start the 5.1 run, keeps an exit code modulo 256, so 256 failures read as 0, a pass (`~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, "failure count").
+- **Kept:** a test file that fails to load, or a failed `BeforeAll`, still fails the run; the parameters; exit 1 in an elevated session.
+- **Added by Pshelly, for review:** the runner now writes the numbers the exit code used to carry, `Failed: <n> test(s), <n> test file(s), <n> setup block(s)`, on a failed run only, and `Skipped tests: <n>` in every run (the line OZO-Lab-Customize-ISOs has). No `-Path` or `-ExpectedSkipped`: neither was asked for here.
+- **Scope:** developer tooling. `Tests/` is `export-ignore` and isn't in the Gallery package, so there is no CHANGELOG row (the two sibling repos have none either).
+- **Tests:** `Tests/Unit/Runner.Tests.ps1`.

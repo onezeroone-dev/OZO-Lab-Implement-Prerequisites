@@ -357,7 +357,7 @@ The script writes one `OZOLabPrerequisiteResult` object (a `PSCustomObject`) to 
 The script also writes its progress, warnings and errors through OZOLogger.
 
 ## Troubleshooting
-**The script says that modules are missing.** The script starts only with the exact module versions it requires. Windows PowerShell 5.1 says only that a module such as OZO is missing, even when a newer version is installed; PowerShell 7 also names the version. Run `Install-Script -Name ozo-lab-implement-prerequisites -Force` in the same PowerShell you run the script in (Windows PowerShell 5.1 or PowerShell 7). Running `Install-Script` again without `-Force` doesn't install missing modules.
+**The script says that modules are missing.** The script starts only with the exact module versions it requires. Windows PowerShell 5.1 says only that a module such as OZO is missing, even when a newer version is installed; PowerShell 7 also names the version. Run `Install-Script -Name ozo-lab-implement-prerequisites -Force` in the same PowerShell you run the script in (Windows PowerShell 5.1 or PowerShell 7). Running `Install-Script` again without `-Force` doesn't install missing modules. If you use PSResourceGet (the `Install-PSResource` command) instead of `Install-Script`, run `Install-PSResource -Name ozo-lab-implement-prerequisites -Reinstall`, which installs the required modules.
 
 ## Upgrading from the earlier scripts
 This script replaces two scripts that stay on the PowerShell Gallery unchanged and are no longer maintained:
@@ -395,7 +395,7 @@ pwsh -NoProfile -NonInteractive -File .\Tests\Invoke-UnitTests.ps1
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
 ```
 
-The test script exits with `0` only when the whole run passed. Otherwise it exits with the number of failed tests, test files and setup blocks (at least `1`), so a test file that fails to load also fails the run. It writes a warning for each skipped test; skipped tests don't change the exit code. The tests that check that the script refuses to start without an exact module version are skipped for a module whose exact version is installed where the new process finds it; in Windows PowerShell 5.1, that means installed for all users. In an elevated session, it refuses to run and exits with `1`. Add `-Output Detailed` to list every test. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` installs it beside the Pester 3.4.0 that ships with Windows.
+The test script exits with `0` only when the whole run passed. Otherwise it exits with `1`, so a test file that fails to load also fails the run, and it writes the numbers of failed tests, test files and setup blocks. It writes a warning for each skipped test, then the number of skipped tests; skipped tests don't change the exit code. The tests that check that the script refuses to start without an exact module version are skipped for a module whose exact version is installed where the new process finds it; in Windows PowerShell 5.1, that means installed for all users. In an elevated session, the test script refuses to run and exits with `1`. Add `-Output Detailed` to list every test. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` installs it beside the Pester 3.4.0 that ships with Windows.
 
 To check the code with [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview), run:
 

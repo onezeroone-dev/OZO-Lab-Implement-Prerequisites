@@ -22,18 +22,18 @@ BeforeAll {
         return (Join-Path -Path $script:Root -ChildPath $Folder)
     }
     $PrintingLogger = 'Function New-OZOLogger { $Logger = [PSCustomObject]@{}; $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) [Console]::WriteLine("LOG " + $Level + ": " + $Message) }; $Logger }'
-    $script:LoggerFolder = New-FakeModule -Folder "Logger" -Name "OZOLogger" -Version "1.2.1" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body $PrintingLogger
+    $script:LoggerFolder = New-FakeModule -Folder "Logger" -Name "OZOLogger" -Version "1.2.2" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body $PrintingLogger
     # A fake OZOLogger whose Write throws a .NET exception for the start message, before Run()'s own Try, and prints every other message; 1.0.2 exited 0 when that exception escaped (1.0.3)
-    $script:BadLoggerFolder = New-FakeModule -Folder "BadLogger" -Name "OZOLogger" -Version "1.2.1" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body 'Function New-OZOLogger { $Logger = [PSCustomObject]@{}; $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) If ($Message -like "Process starting*") { throw [System.InvalidOperationException]::new("injected logger failure") }; [Console]::WriteLine("LOG " + $Level + ": " + $Message) }; $Logger }'
-    # Fakes of other versions, each in its own folder, keyed "<Name> <Version>": the next version above each exact one (1.0.4 and earlier accepted any later version), and a version below it (OZO 1.10.0 and OZOFiles 1.3.0 are the ones 1.0.4 required). The fake loggers work, so a script that accepted one would run to its end and the refusal tests would fail
+    $script:BadLoggerFolder = New-FakeModule -Folder "BadLogger" -Name "OZOLogger" -Version "1.2.2" -Guid "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3" -Body 'Function New-OZOLogger { $Logger = [PSCustomObject]@{}; $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) If ($Message -like "Process starting*") { throw [System.InvalidOperationException]::new("injected logger failure") }; [Console]::WriteLine("LOG " + $Level + ": " + $Message) }; $Logger }'
+    # Fakes of other versions, each in its own folder, keyed "<Name> <Version>": the next version above each exact one, and the version below it that was 1.0.4's minimum (OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1); 1.0.4 accepted all six, and the fake loggers work, so a script that accepted one would run to its end and the refusal tests would fail
     $script:OtherFolder = @{}
     ForEach ($Other in @(
         @{ Name = "OZO"; Version = "1.11.1"; Guid = "c3ef00b7-bd75-482f-bbe1-9291799943b9"; Body = 'Function Get-OZOFakeOther { "other" }' }
         @{ Name = "OZO"; Version = "1.10.0"; Guid = "c3ef00b7-bd75-482f-bbe1-9291799943b9"; Body = 'Function Get-OZOFakeOther { "other" }' }
         @{ Name = "OZOFiles"; Version = "1.4.1"; Guid = "dbf0be63-db6e-44cd-bed5-57460b52b64f"; Body = 'Function Get-OZOFakeOther { "other" }' }
         @{ Name = "OZOFiles"; Version = "1.3.0"; Guid = "dbf0be63-db6e-44cd-bed5-57460b52b64f"; Body = 'Function Get-OZOFakeOther { "other" }' }
-        @{ Name = "OZOLogger"; Version = "1.2.2"; Guid = "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3"; Body = $PrintingLogger }
-        @{ Name = "OZOLogger"; Version = "1.2.0"; Guid = "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3"; Body = $PrintingLogger }
+        @{ Name = "OZOLogger"; Version = "1.2.3"; Guid = "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3"; Body = $PrintingLogger }
+        @{ Name = "OZOLogger"; Version = "1.2.1"; Guid = "bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3"; Body = $PrintingLogger }
     )) {
         $script:OtherFolder[($Other.Name + " " + $Other.Version)] = New-FakeModule -Folder ("Other-" + $Other.Name + "-" + $Other.Version) -Name $Other.Name -Version $Other.Version -Guid $Other.Guid -Body $Other.Body
     }
@@ -178,7 +178,7 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
         # The exact OZO and OZOFiles from their tags, and a fake OZOLogger of the exact version that prints each message; in the script's #Requires order
         $script:GoodFolders = @($script:Pin["OZO"].ModuleFolder, $script:LoggerFolder, $script:Pin["OZOFiles"].ModuleFolder)
         # The next version above each exact one, to put ahead of the exact ones
-        $script:NewerFolders = @($script:OtherFolder["OZO 1.11.1"], $script:OtherFolder["OZOLogger 1.2.2"], $script:OtherFolder["OZOFiles 1.4.1"])
+        $script:NewerFolders = @($script:OtherFolder["OZO 1.11.1"], $script:OtherFolder["OZOLogger 1.2.3"], $script:OtherFolder["OZOFiles 1.4.1"])
         # What this host's child finds outside the tests' folders, asked once
         $script:View = $null
         $script:Ahead = @()
@@ -195,15 +195,15 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
             # These tests check that the child loaded the tests' own copies; they can't when this host has an exact copy in a folder the child searches first
             If ($script:Ahead.Count -gt 0) { Set-ItResult -Skipped -Because ("an exact copy is installed in a folder the child searches before the tests' folders, so it would be loaded instead: " + ($script:Ahead -join "; ")) }
         }
-        It "RQ1 <HostName>: loads exactly OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0 through #Requires, from the tests' folders and no other copy, and exits 0 when every prerequisite is satisfied" {
+        It "RQ1 <HostName>: loads exactly OZO 1.11.0, OZOLogger 1.2.2 and OZOFiles 1.4.0 through #Requires, from the tests' folders and no other copy, and exits 0 when every prerequisite is satisfied" {
             # The copies from the tags are the versions written here
             [String]$script:Pin["OZO"].Version | Should -BeExactly "1.11.0"
-            [String]$script:Pin["OZOLogger"].Version | Should -BeExactly "1.2.1"
+            [String]$script:Pin["OZOLogger"].Version | Should -BeExactly "1.2.2"
             [String]$script:Pin["OZOFiles"].Version | Should -BeExactly "1.4.0"
             $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $script:GoodFolders
             $Run.Out | Should -Match ("(?m)^STUB MODULE OZO 1\.11\.0 " + [Regex]::Escape($script:PinBase["OZO"]) + "\s*$")
             $Run.Out | Should -Match ("(?m)^STUB MODULE OZOFiles 1\.4\.0 " + [Regex]::Escape($script:PinBase["OZOFiles"]) + "\s*$")
-            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape((Join-Path -Path $script:LoggerFolder -ChildPath "OZOLogger\1.2.1")) + "\s*$")
+            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.2 " + [Regex]::Escape((Join-Path -Path $script:LoggerFolder -ChildPath "OZOLogger\1.2.2")) + "\s*$")
             # One copy of each and no more: OZOFiles' own requirement was met by the OZOLogger already loaded
             @($Run.Lines | Where-Object { $_ -clike "STUB MODULE *" }).Count | Should -Be 3
             $Run.Out | Should -Match "(?m)^LOG Information: Summary: Satisfied\. All prerequisites are satisfied\."
@@ -236,7 +236,7 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
             $Folders = @($script:Pin["OZO"].ModuleFolder, $script:BadLoggerFolder, $script:Pin["OZOFiles"].ModuleFolder)
             $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $Folders
             # The child loaded the bad logger and the exact modules, so the failure is the injected one
-            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape((Join-Path -Path $script:BadLoggerFolder -ChildPath "OZOLogger\1.2.1")) + "\s*$")
+            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.2 " + [Regex]::Escape((Join-Path -Path $script:BadLoggerFolder -ChildPath "OZOLogger\1.2.2")) + "\s*$")
             $Run.Out | Should -Match ("(?m)^STUB MODULE OZO 1\.11\.0 " + [Regex]::Escape($script:PinBase["OZO"]) + "\s*$")
             $Run.Out | Should -Match "injected logger failure"
             # The run stopped there: no step ran and the runner never finished
@@ -245,12 +245,12 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
             $Run.Out | Should -Not -Match "STUB: unexpected"
             $Run.Code | Should -Be 1
         }
-        It "RQ6 <HostName>: loads the exact versions, not the newer OZO 1.11.1, OZOLogger 1.2.2 and OZOFiles 1.4.1 that come first in the module path, which 1.0.4 loaded (1.0.5)" {
+        It "RQ6 <HostName>: loads the exact versions, not the newer OZO 1.11.1, OZOLogger 1.2.3 and OZOFiles 1.4.1 that come first in the module path, which 1.0.4 loaded (1.0.5)" {
             $Run = Invoke-Child -Exe $script:Exe -ModuleFolders ($script:NewerFolders + $script:GoodFolders)
             $Run.Out | Should -Match ("(?m)^STUB MODULE OZO 1\.11\.0 " + [Regex]::Escape($script:PinBase["OZO"]) + "\s*$")
             $Run.Out | Should -Match ("(?m)^STUB MODULE OZOFiles 1\.4\.0 " + [Regex]::Escape($script:PinBase["OZOFiles"]) + "\s*$")
-            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape((Join-Path -Path $script:LoggerFolder -ChildPath "OZOLogger\1.2.1")) + "\s*$")
-            # No newer copy beside them: with OZOFiles ahead of OZOLogger in #Requires, OZOFiles would bring in OZOLogger 1.2.2 as well
+            $Run.Out | Should -Match ("(?m)^STUB MODULE OZOLogger 1\.2\.2 " + [Regex]::Escape((Join-Path -Path $script:LoggerFolder -ChildPath "OZOLogger\1.2.2")) + "\s*$")
+            # No newer copy beside them: with OZOFiles ahead of OZOLogger in #Requires, OZOFiles would bring in OZOLogger 1.2.3 as well
             @($Run.Lines | Where-Object { $_ -clike "STUB MODULE *" }).Count | Should -Be 3
             $Run.Out | Should -Match "(?m)^LOG Information: Summary: Satisfied\. All prerequisites are satisfied\."
             $Run.Out | Should -Not -Match "STUB: unexpected"
@@ -258,10 +258,10 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
         }
         It "RQ7 <HostName>: keeps exit code <_> under -File with the three real modules loaded by #Requires, a newer OZOLogger also present (1.0.5)" -ForEach @(1, 3010) {
             # The script's own #Requires line in a script that only exits; a module can make such an exit report 0 (powershell-pitfalls.md), and only the real modules can show these three don't
-            $Folders = @($script:OtherFolder["OZOLogger 1.2.2"], $script:Pin["OZO"].ModuleFolder, $script:Pin["OZOLogger"].ModuleFolder, $script:Pin["OZOFiles"].ModuleFolder)
+            $Folders = @($script:OtherFolder["OZOLogger 1.2.3"], $script:Pin["OZO"].ModuleFolder, $script:Pin["OZOLogger"].ModuleFolder, $script:Pin["OZOFiles"].ModuleFolder)
             $Run = Invoke-Child -Exe $script:Exe -ModuleFolders $Folders -File $script:ExitCodeScript -FileArguments @("-Code", [String]$_)
             $Run.Out | Should -Match ("(?m)^REAL MODULE OZO 1\.11\.0 " + [Regex]::Escape($script:PinBase["OZO"]) + "\s*$")
-            $Run.Out | Should -Match ("(?m)^REAL MODULE OZOLogger 1\.2\.1 " + [Regex]::Escape($script:PinBase["OZOLogger"]) + "\s*$")
+            $Run.Out | Should -Match ("(?m)^REAL MODULE OZOLogger 1\.2\.2 " + [Regex]::Escape($script:PinBase["OZOLogger"]) + "\s*$")
             $Run.Out | Should -Match ("(?m)^REAL MODULE OZOFiles 1\.4\.0 " + [Regex]::Escape($script:PinBase["OZOFiles"]) + "\s*$")
             # Only the exact OZOLogger: the real OZOFiles' requirement was met by it, so the newer one wasn't loaded
             @($Run.Lines | Where-Object { $_ -clike "REAL MODULE *" }).Count | Should -Be 3
@@ -271,13 +271,13 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
     Context "without an exact version" {
         It "RQ4 <HostName>: refuses to run, exiting 1, with <Name> <Exact> replaced by <Instead>" -ForEach @(
             @{ Name = "OZO"; Exact = "1.11.0"; Instead = "only the newer 1.11.1, which 1.0.4 accepted"; Other = "OZO 1.11.1" }
-            @{ Name = "OZOLogger"; Exact = "1.2.1"; Instead = "only the newer 1.2.2, which 1.0.4 accepted"; Other = "OZOLogger 1.2.2" }
+            @{ Name = "OZOLogger"; Exact = "1.2.2"; Instead = "only the newer 1.2.3, which 1.0.4 accepted"; Other = "OZOLogger 1.2.3" }
             @{ Name = "OZOFiles"; Exact = "1.4.0"; Instead = "only the newer 1.4.1, which 1.0.4 accepted"; Other = "OZOFiles 1.4.1" }
             @{ Name = "OZO"; Exact = "1.11.0"; Instead = "only the older 1.10.0, which 1.0.4 accepted"; Other = "OZO 1.10.0" }
-            @{ Name = "OZOLogger"; Exact = "1.2.1"; Instead = "only the older 1.2.0"; Other = "OZOLogger 1.2.0" }
+            @{ Name = "OZOLogger"; Exact = "1.2.2"; Instead = "only the older 1.2.1, which 1.0.4 accepted"; Other = "OZOLogger 1.2.1" }
             @{ Name = "OZOFiles"; Exact = "1.4.0"; Instead = "only the older 1.3.0, which 1.0.4 accepted"; Other = "OZOFiles 1.3.0" }
             @{ Name = "OZO"; Exact = "1.11.0"; Instead = "nothing"; Other = "" }
-            @{ Name = "OZOLogger"; Exact = "1.2.1"; Instead = "nothing"; Other = "" }
+            @{ Name = "OZOLogger"; Exact = "1.2.2"; Instead = "nothing"; Other = "" }
             @{ Name = "OZOFiles"; Exact = "1.4.0"; Instead = "nothing"; Other = "" }
         ) {
             # The good folders, with this module's folder replaced by the other version's, or left out

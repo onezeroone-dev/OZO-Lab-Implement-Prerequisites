@@ -1,5 +1,12 @@
 # Session log
 
+## 2026-12-26, third session (OZOLogger pin 1.2.2; runner exits 1; Contesta's official run)
+
+Agents: the consultant, Pshelly (pin move; runner fix), Commela (README, CHANGELOG, comments, DECISIONS wording), Contesta (official run and audit).
+- Pshelly: OZOLogger pin 1.2.1 to 1.2.2 (D36), tests from tag `v1.2.2`, newer fake 1.2.3, older fake 1.2.1; two places the earlier list missed (`Script.Tests.ps1:416`, `Requires.Tests.ps1:264`, escaped patterns). Then the runner exits 1 on any failure (D37, the human) with `Runner.Tests.ps1` (7 tests; 4 fail on the old line; 256 failures read as `$?` 0 from Git Bash before).
+- Commela: one PSResourceGet sentence in the README (proven on PowerShell 7 with PSResourceGet 1.2.1 only), the CHANGELOG row, comments, "Superseded in part" on D35.
+- Contesta: green and sound. 567 passed, 6 skipped on 7 and 64-bit 5.1; 190, 0 skipped from 32-bit; PSSA 0. Mutants, all killed: IP105B-P1 (line 2 back to 1.2.1), P2 (`.NOTES` stale), P3 (tag `v1.2.1` with version 1.2.2), P4 (tag and version 1.2.1), P5 (good fake at 1.2.1), P6 (newer fake equal to the pin), R1 (old exit line), R2 to R7 (other runner changes), T2 (the earlier survivor) and T3 to T6 (skip helpers), X1 (no cleanup in the `Catch`). E1, E2: the runner with 256 failures gives `$?` 1; E3: Pester's `Run.Exit` with 256 failures gives `$?` 0 (her medium finding, the 32-bit command in KNOWLEDGE.md).
+
 ## 2026-12-26, second session (test findings; OZOLogger 1.2.2 first)
 
 Agents: the consultant, Pshelly (low test findings), PaulBlart (review of 1.0.1 to 1.0.5, the exact-pin check).

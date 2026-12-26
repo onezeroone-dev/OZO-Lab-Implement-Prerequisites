@@ -4,7 +4,7 @@
     .DESCRIPTION
     Dot-source this script in a BeforeAll block, before the script under test is run or dot-sourced, and call Remove-OZOTestPinnedModule in AfterAll (Remove-OZOTestState does).
 
-    The script requires OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0 exactly (RequiredVersion). So the tests use those versions and no others: this file reads each one from its release tag (v1.11.0, v1.2.1, v1.4.0) in the module's repository, cloned beside this one, with "git archive". It never reads a module repository's working tree, never checks anything out and never changes that repository, so the branch it is on and any uncommitted work there don't matter. It never uses a copy from the PowerShell Gallery or one installed on this computer. It throws, and so fails the run, if Git or a repository is missing, a tag is missing (fetch the tags), or a tag holds another version.
+    The script requires OZO 1.11.0, OZOLogger 1.2.2 and OZOFiles 1.4.0 exactly (RequiredVersion). So the tests use those versions and no others: this file reads each one from its release tag (v1.11.0, v1.2.2, v1.4.0) in the module's repository, cloned beside this one, with "git archive". It never reads a module repository's working tree, never checks anything out and never changes that repository, so the branch it is on and any uncommitted work there don't matter. It never uses a copy from the PowerShell Gallery or one installed on this computer. It throws, and so fails the run, if Git or a repository is missing, a tag is missing (fetch the tags), or a tag holds another version.
 
     Each module is extracted to its own folder, <root>\<Name>\<Name>, so a test can give a child process any one of them without the others; <root> is "OZO.Test.ImplementPrerequisites.<process ID>" in the temporary folder, the same for every test file in a run, because a module loaded from one path must not be loaded again from another. The modules are imported in the script's #Requires order, OZOLogger before OZOFiles, so OZOFiles' own requirement (OZOLogger 1.1.0 or later) is met by the exact OZOLogger and no installed copy is loaded. It throws if another copy of a module is already loaded.
 
@@ -14,7 +14,7 @@
 # Set the modules the script requires, in its #Requires order, with the exact version of each and the tag that holds it; written out here, not read from the script, so a change to the script's #Requires line fails the tests until this list is changed with it
 $script:OZOPinnedModule = [Ordered]@{
     OZO       = [PSCustomObject]@{ Repository = "OZO-PowerShell-Module"; Tag = "v1.11.0"; Version = [Version]"1.11.0"; ModuleFolder = ""; Manifest = "" }
-    OZOLogger = [PSCustomObject]@{ Repository = "OZOLogger-PowerShell-Module"; Tag = "v1.2.1"; Version = [Version]"1.2.1"; ModuleFolder = ""; Manifest = "" }
+    OZOLogger = [PSCustomObject]@{ Repository = "OZOLogger-PowerShell-Module"; Tag = "v1.2.2"; Version = [Version]"1.2.2"; ModuleFolder = ""; Manifest = "" }
     OZOFiles  = [PSCustomObject]@{ Repository = "OZOFiles-PowerShell-Module"; Tag = "v1.4.0"; Version = [Version]"1.4.0"; ModuleFolder = ""; Manifest = "" }
 }
 # Set the folder the tags are extracted to; the process ID keeps it the same for every test file in this run and apart from any other run
@@ -72,7 +72,7 @@ Function Remove-OZOTestPinnedModule {
 
 # Remove what an earlier test file, or an earlier process with the same ID, left behind
 Remove-OZOTestPinnedModule
-# Create the folder, then extract and import the modules; a failure here stops the caller (OZOTestDoubles.ps1) before Remove-OZOTestState is defined, so no AfterAll would remove the folder
+# Try to create the folder, then extract and import the modules; a failure here stops the caller (OZOTestDoubles.ps1) before Remove-OZOTestState is defined, so no AfterAll would remove the folder
 Try {
     # Create the folder
     $null = New-Item -ItemType Directory -Path $script:OZOPinnedModuleRoot -ErrorAction Stop
@@ -131,14 +131,18 @@ Try {
             throw ("Another copy of " + $ModuleName + " is loaded (" + (@($LoadedModule | ForEach-Object { $_.ModuleBase }) -join "; ") + "). Run the tests in a new session.")
         }
     }
+    # Success
 } Catch {
-    # Setup failed; keep the error, remove the folder so a failed run leaves nothing behind, and throw the error again
+    # Failure; keep the error, so the folder can be removed before it is thrown again
     $SetupError = $_
+    # Try to remove the folder, so a failed run leaves nothing behind
     Try {
         Remove-OZOTestPinnedModule
+        # Success
     } Catch {
-        # The folder couldn't be removed; warn, so that this failure doesn't hide the one that stopped the setup
+        # Failure; warn, so that this failure doesn't hide the one that stopped the setup
         Write-Warning -Message ("Couldn't remove " + $script:OZOPinnedModuleRoot + ": " + $_.Exception.Message)
     }
+    # Throw the error that stopped the setup
     throw $SetupError
 }

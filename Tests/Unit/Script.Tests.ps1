@@ -82,13 +82,13 @@ Describe "Script file" {
         $Requirements.IsElevationRequired | Should -BeTrue
         $Requirements.RequiredPSVersion | Should -Be ([Version]"5.1")
     }
-    It "requires exactly OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0, by RequiredVersion, with OZOLogger before OZOFiles (1.0.5)" {
+    It "requires exactly OZO 1.11.0, OZOLogger 1.2.2 and OZOFiles 1.4.0, by RequiredVersion, with OZOLogger before OZOFiles (1.0.5)" {
         # The whole line, written out: line 2 of the script
-        @(Get-Content -LiteralPath $script:ScriptPath)[1] | Should -BeExactly '#Requires -Modules @{ModuleName="OZO";RequiredVersion="1.11.0"},@{ModuleName="OZOLogger";RequiredVersion="1.2.1"},@{ModuleName="OZOFiles";RequiredVersion="1.4.0"}'
+        @(Get-Content -LiteralPath $script:ScriptPath)[1] | Should -BeExactly '#Requires -Modules @{ModuleName="OZO";RequiredVersion="1.11.0"},@{ModuleName="OZOLogger";RequiredVersion="1.2.2"},@{ModuleName="OZOFiles";RequiredVersion="1.4.0"}'
         # And as PowerShell reads it: the order matters, because OZOFiles' own requirement (OZOLogger 1.1.0 or later) is met by the exact OZOLogger only when that one is loaded first
         $Modules = @($script:Ast.ScriptRequirements.RequiredModules)
         @($Modules | ForEach-Object { $_.Name }) | Should -Be @("OZO", "OZOLogger", "OZOFiles")
-        @($Modules | ForEach-Object { [String]$_.RequiredVersion }) | Should -Be @("1.11.0", "1.2.1", "1.4.0")
+        @($Modules | ForEach-Object { [String]$_.RequiredVersion }) | Should -Be @("1.11.0", "1.2.2", "1.4.0")
         # Exact means no minimum and no maximum: a ModuleVersion entry would accept any later version
         ForEach ($Module in $Modules) {
             $Module.Version | Should -BeNullOrEmpty -Because ($Module.Name + " must be required by RequiredVersion, not by a minimum (ModuleVersion)")
@@ -413,7 +413,7 @@ Describe "Parameters and help" {
     It "names the exact module versions in .NOTES, with no 'or later' (1.0.5)" {
         $Notes = ($script:Help.alertSet | Out-String) -replace '\s+', ' '
         # One sentence ties "exact" to the three versions; the script refuses a host that has only a later version, so the help must not say "or later" anywhere
-        $Notes | Should -Match "\bexact versions\b[^.]*\bOZO 1\.11\.0\b[^.]*\bOZOFiles 1\.4\.0\b[^.]*\bOZOLogger 1\.2\.1\."
+        $Notes | Should -Match "\bexact versions\b[^.]*\bOZO 1\.11\.0\b[^.]*\bOZOFiles 1\.4\.0\b[^.]*\bOZOLogger 1\.2\.2\."
         $Notes | Should -Not -Match '\bor later\b'
         $Notes | Should -Not -Match '1\.10\.0|1\.3\.0'
     }
