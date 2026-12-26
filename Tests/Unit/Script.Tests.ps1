@@ -286,7 +286,7 @@ Describe "Licence" {
         $License | Should -Match ([Regex]::Escape("Version 3, 29 June 2007"))
     }
     It "says GPL-3.0-only in the README, with no 'or later' grant" {
-        # Not a bare "or later": the README rightly says "version 1.10.0 or later" for the modules
+        # Not a bare "or later": the README rightly says "Pester 5.5 or later"
         $Readme = (Get-Content -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath "README.md") -Raw) -replace '\s+', ' '
         $Readme | Should -Match ([Regex]::Escape("GPL-3.0-only"))
         $Readme | Should -Not -Match 'any later version|GPL-3\.0-or-later'

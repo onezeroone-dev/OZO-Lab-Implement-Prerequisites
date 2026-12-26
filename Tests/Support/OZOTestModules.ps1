@@ -43,7 +43,9 @@ Function Invoke-OZOTestGit {
     }
     # Keep the preference at Continue in this function only; in Windows PowerShell 5.1, Git's standard error would otherwise stop the caller before the exit code is read
     $ErrorActionPreference = "Continue"
+    # Run Git, with its errors merged into its output as strings
     $Lines = @(& $Git[0].Source @ArgumentList 2>&1 | ForEach-Object { [String]$_ })
+    # Return
     return [PSCustomObject]@{ Code = $LASTEXITCODE; Out = ($Lines -join "`n") }
 }
 
@@ -71,9 +73,11 @@ Function Remove-OZOTestPinnedModule {
 # Remove what an earlier test file, or an earlier process with the same ID, left behind, then create the folder
 Remove-OZOTestPinnedModule
 $null = New-Item -ItemType Directory -Path $script:OZOPinnedModuleRoot -ErrorAction Stop
+# Load the ZipFile class, which Windows PowerShell 5.1 doesn't load by default
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 # Iterate over the modules to extract each one from its tag
 ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
+    # Get the module's entry and the full path of its repository, beside this one
     $PinnedModule = $script:OZOPinnedModule[$ModuleName]
     $Repository = [System.IO.Path]::GetFullPath((Join-Path -Path $PSScriptRoot -ChildPath ("..\..\..\" + $PinnedModule.Repository)))
     # Determine if the repository is missing
@@ -81,6 +85,7 @@ ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
         # Repository is missing; throw, rather than let the tests load another copy
         throw ("The tests need the " + $PinnedModule.Repository + " repository at " + $Repository + ", with its tag " + $PinnedModule.Tag + "; clone it beside this repository.")
     }
+    # Set the tag's full reference, so a branch of the same name can't stand in for it
     $TagRef = "refs/tags/" + $PinnedModule.Tag
     # Determine if the tag is missing; a missing tag fails the run, it never skips a test
     If ((Invoke-OZOTestGit -ArgumentList @("-C", $Repository, "rev-parse", "--verify", "--quiet", ($TagRef + "^{commit}"))).Code -ne 0) {
@@ -99,6 +104,7 @@ ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
     $PinnedModule.ModuleFolder = Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath $ModuleName
     [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $PinnedModule.ModuleFolder)
     Remove-Item -LiteralPath $Zip -Force -ErrorAction Stop
+    # Set the path of the manifest inside the extracted folder
     $PinnedModule.Manifest = Join-Path -Path $PinnedModule.ModuleFolder -ChildPath ($ModuleName + "\" + $ModuleName + ".psd1")
     # Determine if the tag holds no manifest, or another version than the one the script requires
     If ((Test-Path -LiteralPath $PinnedModule.Manifest -PathType Leaf) -eq $false -or [Version](Import-PowerShellDataFile -LiteralPath $PinnedModule.Manifest).ModuleVersion -ne $PinnedModule.Version) {
@@ -108,6 +114,7 @@ ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
 }
 # Iterate over the modules to import each one, once per session and in the #Requires order; importing a module with classes again can hide mocks from them on 5.1
 ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
+    # Get the module's entry, the folder its manifest is in, and any copies already loaded
     $PinnedModule = $script:OZOPinnedModule[$ModuleName]
     $PinnedModuleBase = Split-Path -Path $PinnedModule.Manifest -Parent
     $LoadedModule = @(Get-Module -Name $ModuleName)
