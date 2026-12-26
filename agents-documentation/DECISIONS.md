@@ -244,3 +244,10 @@ supersedes the old one, and note that in the old entry.
 - **A diff-scoped security review is queued** (the human): 1.0.1 to 1.0.4, plus `-LabReleaseUri`, which reaches `Invoke-RestMethod` (`ozo-lab-implement-prerequisites.ps1:1048`) with no https check though D21 F5 says an http URI is refused (read, not run).
 - **Why:** `~/Git/Orchestrator/claude/knowledge/security-reviews.md`; choices and reasons in `~/Git/Orchestrator/claude/reviews/2026-12-26-paulblart-ozo-lab-implement-prerequisites-member-model.md`.
 - **Revisit if:** the shared model's scope changes.
+
+## D35: Exact module versions, built (2026-12-26, the human; plan `ozo-lab-exact-module-versions-plan-1.md`)
+
+- **Decided by the human:** the script requires OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0 by `RequiredVersion` (the latest published on 2026-12-26). The break is accepted: without the exact versions the script is refused at start, exit 1. A pin moves later only when the script needs a newer module. Patch release (1.0.5). The README names no module version and relies on `Install-Script`, which installs the exact versions beside others (Verified on the lab client and against the real Gallery: `~/Git/Orchestrator/claude/global-projects/ozo-lab/EXACT-MODULE-VERSIONS-INSTALL-TEST.md`). Tests take the modules from the module repos' Git tags.
+- **OZOLogger is listed ahead of OZOFiles** so OZOFiles' own minimum is met by the exact logger and one logger loads (Pshelly's design; mutants prove the order is tested).
+- **Independent, for review:** `.NOTES` names the exact versions (the script changes with every pin anyway, and `Get-Help` is the only place a 5.1 operator can read the version the refusal leaves out; alternative: version-free like the README). The README troubleshooting entry gives `Install-Script -Name <script> -Force` only; PSResourceGet's `Install-PSResource -Reinstall` and `Update-Script` are not mentioned (alternative: add a sentence; parked in STATUS). The lead-in before the shared requirements sentences differs slightly between the three READMEs.
+- D34's "not built" is now built on `development`.

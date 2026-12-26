@@ -1,6 +1,6 @@
 # Status
 
-Last handoff: 2026-12-26 (the member threat model agreed, [THREAT-MODEL.md](THREAT-MODEL.md); documentation only)
+Last handoff: 2026-12-26 (1.0.5 built on `development`: exact module versions, D35; not released)
 
 **Released: v1.0.4** (2026-12-25, PR #5, https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4; **on the PowerShell Gallery, signed and verified** the same day: the consultant's nupkg check passed, LOG.md): `-LabReleaseUri`/
 `-LabReleaseCommit` default to OZO-Lab **v2.1.1**
@@ -27,10 +27,16 @@ None.
 
 ## Next steps
 
+**1.0.5 is built, committed and pushed on `development` (2026-12-26), not released.** Exact module versions (DECISIONS.md, D35); the README relies on `Install-Script`. Tests: 522 passed, 9 skipped, exit 0 on 7 and 5.1; PSSA 0. **Contesta: green and sound** (2026-12-26). The 9 skips are the 5.1 refusal cases (the pins are installed for all users on this host); she ran them from 32-bit 5.1 (`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`): 148 passed, 0 skipped in `Requires.Tests.ps1` and `Script.Tests.ps1`. Report: `~/Git/Orchestrator/claude/reviews/2026-12-26-contesta-ozo-lab-implement-prerequisites-1.0.5.md`.
+
+- **Release 1.0.5** (`merge-release`, then the human publishes; the consultant verifies the package: dependencies `[1.11.0]`, `[1.2.1]`, `[1.4.0]`, also spelled `[1.11.0, 1.11.0]`; signature; script equal to the tag). Waits for the human. Plan: `~/Git/Orchestrator/claude/plans/ozo-lab-exact-module-versions-plan-1.md`, step 7.
+- **Before or after release:** Pshelly, low: test the skip helpers (`Tests/Unit/Requires.Tests.ps1:142-165`; a skip-too-much mutant survived); remove the temp folder when setup throws (`Tests/Support/OZOTestModules.ps1:75`); update `KNOWLEDGE.md:126-129` (the 5.1 refusals have now run, 32-bit). `.gitattributes` has mixed line endings in the working tree (older).
+- **THREAT-MODEL.md** still says exact versions are "not built": reword after PaulBlart checks what the pin buys (plan step 5; it rides with his queued Implement-Prerequisites review).
+
+
 **From the threat model session of 2026-12-26** (documentation only; these come before the numbered steps below):
 
 - **Security review, scoped to the diff 1.0.1 to 1.0.4** (the human, 2026-12-26; PaulBlart, round one): `git diff d3db8e1 HEAD -- ozo-lab-implement-prerequisites.ps1` (49 lines added, 30 removed: two release-pin moves, `Expand-Archive` without `-Confirm`, the exit code on an escaped error, licence and version strings), plus `-LabReleaseUri` at `:1048` (no https check; D21 F5). Brief him with [THREAT-MODEL.md](THREAT-MODEL.md) and the shared model. The full review waits for the next release that changes behaviour.
-- **Exact module versions (the human, 2026-12-26; not built).** `#Requires` names OZO, OZOFiles and OZOLogger by minimum version; the human decided every OZO Lab script requires exact versions (DECISIONS.md, D34; [THREAT-MODEL.md](THREAT-MODEL.md), "In scope"). Open until built. Pshelly first says what else the change does and whether a narrower one exists (`security-reviews.md`, section 4). Known costs: an operator who has only a newer module version is refused at start (a break for existing callers: the human's yes on the design is needed), a script release for each module release the script should get, new README install commands, and this repo's `#Requires` tests. One design for the three scripts: the OZO Lab global `STATUS.md`, step 8.
 - **Commela:** match `SECURITY.md` to the agreed [THREAT-MODEL.md](THREAT-MODEL.md) (agreed 2026-12-26). The points to check are in `~/Git/Orchestrator/claude/reviews/2026-12-26-paulblart-ozo-lab-implement-prerequisites-member-model.md`, "For Commela".
 - **Record slips to fix (documentation only):** the report's "The record against itself and the code" (D30 names the v2.0.0 pin; D20 and D22 say two `Builds` folders, the code gives four; D31 still reads "Open").
 
