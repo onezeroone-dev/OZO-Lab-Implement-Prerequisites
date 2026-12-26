@@ -4,7 +4,7 @@ How this file is used: `~/Git/Orchestrator/claude/knowledge/security-reviews.md`
 Risks accepted for every software project:
 `~/Git/Orchestrator/claude/knowledge/accepted-risks.md`.
 
-Agreed with the human: 2026-12-26. Last security review: 2026-12-16 (round 1).
+Agreed with the human: 2026-12-26. Last security review: 2026-12-26 (round 1; the changes from 1.0.1 to 1.0.5).
 
 **Inherits from:** OZO Lab (`~/Git/Orchestrator/claude/global-projects/ozo-lab/THREAT-MODEL.md`)
 
@@ -34,12 +34,18 @@ adds to the shared model.
   - the OZO Lab release: a pinned release and its commit, read from the name
     GitHub gives the archive's top folder (D13, D30);
   - the four installer ISOs: a pinned SHA-256, checked again on every run;
-  - every download: https only, at every redirect (D21 F5, D31).
+  - every file download: https only, at every redirect (D21 F5, D31). The
+    request for the release's details isn't checked: a `-LabReleaseUri`
+    that isn't https is used as given.
 - **The modules it loads into the elevated session** (OZO, OZOFiles,
-  OZOLogger). They are required by minimum version, not an exact one, so a
-  newer version published under those names runs as administrator at the
-  operator's next install or update. Decided 2026-12-26: the script will require exact versions. Not
-  built yet; open until it is.
+  OZOLogger). From version 1.0.5 the script requires an exact version of
+  each, and `Install-Script` installs those versions beside any others
+  (D35). This limits accidents and drift: a newer version published under
+  those names isn't loaded until a release of this script moves the pin.
+  It isn't a defence against someone who can publish as the author, who
+  can publish this script with any pin. It is a version number, not a
+  hash: nothing checks a module's files or signature when it loads. A fix
+  in a module reaches operators only with a release of this script.
 - **Paths another person's account controls by default:**
   - the lab folder before the first run. An existing folder is kept only if
     Administrators or SYSTEM own it, it inherits nothing, it gives no
@@ -132,3 +138,16 @@ change".
   a real server. Informational (2026-12-05, D10).
 - Microsoft Entra ID accounts are expected to work with `-Member`, but
   haven't been tested. Informational (2026-12-05, D7).
+- `-LabReleaseUri` isn't refused when it isn't https, though the file
+  downloads are. Precondition: the operator passes an http address and
+  an attacker is on the network path. Low (review of 2026-12-26).
+- A module with the required version number in a folder that comes
+  earlier on the module path is loaded in place of the installed one.
+  Precondition: write access to the module folders or the module path of
+  the account that runs the script, which is that account or an
+  administrator. Out of scope. Review of 2026-12-26.
+- In a PowerShell session that has also loaded a newer version of a
+  required module (by `Import-Module`, or by calling a command that only
+  the newer version has), a later run in that session calls the newer
+  version. Precondition: none; no attacker. A new session loads only the
+  required versions. Informational; review of 2026-12-26.

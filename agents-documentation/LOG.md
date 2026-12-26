@@ -1,5 +1,12 @@
 # Session log
 
+## 2026-12-26, second session (test findings; OZOLogger 1.2.2 first)
+
+Agents: the consultant, Pshelly (low test findings), PaulBlart (review of 1.0.1 to 1.0.5, the exact-pin check).
+- Pshelly: skip-helper tests (34), temp folder removed on a setup throw, KNOWLEDGE; 557 passed, 9 skipped on 7 and 5.1; 183/0/0 from 32-bit 5.1. Not yet Contesta's run.
+- PaulBlart: no critical/high/medium; L1 Low (`-LabReleaseUri` not checked for https; records overstate). THREAT-MODEL.md reworded (the pin limits accidents and drift).
+- The human: OZOLogger 1.2.2 (GPL-3.0-only) is released first and the pin moves to it. Pin places: script `:2`, `:124`; `Tests/Support/OZOTestModules.ps1:7,17`; `OZOTestDoubles.ps1:7`; `Tests/Live/Live.Tests.ps1:13`; `Script.Tests.ps1:85,87,91`; `Requires.Tests.ps1:25,27,198,201,206,239,252,274,277,280` and the fakes at `:35,36,181,248,253,261,274,277` (1.2.2 becomes 1.2.3, 1.2.0 becomes 1.2.1); `CHANGELOG.md:5`; `KNOWLEDGE.md:32,50,71,111`.
+
 ## 2026-12-26 (consultant: member threat model agreed)
 
 - Agents: the consultant; PaulBlart (drafted the file and its report earlier the same day).

@@ -70,61 +70,75 @@ Function Remove-OZOTestPinnedModule {
     }
 }
 
-# Remove what an earlier test file, or an earlier process with the same ID, left behind, then create the folder
+# Remove what an earlier test file, or an earlier process with the same ID, left behind
 Remove-OZOTestPinnedModule
-$null = New-Item -ItemType Directory -Path $script:OZOPinnedModuleRoot -ErrorAction Stop
-# Load the ZipFile class, which Windows PowerShell 5.1 doesn't load by default
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-# Iterate over the modules to extract each one from its tag
-ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
-    # Get the module's entry and the full path of its repository, beside this one
-    $PinnedModule = $script:OZOPinnedModule[$ModuleName]
-    $Repository = [System.IO.Path]::GetFullPath((Join-Path -Path $PSScriptRoot -ChildPath ("..\..\..\" + $PinnedModule.Repository)))
-    # Determine if the repository is missing
-    If ((Test-Path -LiteralPath $Repository -PathType Container) -eq $false) {
-        # Repository is missing; throw, rather than let the tests load another copy
-        throw ("The tests need the " + $PinnedModule.Repository + " repository at " + $Repository + ", with its tag " + $PinnedModule.Tag + "; clone it beside this repository.")
+# Create the folder, then extract and import the modules; a failure here stops the caller (OZOTestDoubles.ps1) before Remove-OZOTestState is defined, so no AfterAll would remove the folder
+Try {
+    # Create the folder
+    $null = New-Item -ItemType Directory -Path $script:OZOPinnedModuleRoot -ErrorAction Stop
+    # Load the ZipFile class, which Windows PowerShell 5.1 doesn't load by default
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    # Iterate over the modules to extract each one from its tag
+    ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
+        # Get the module's entry and the full path of its repository, beside this one
+        $PinnedModule = $script:OZOPinnedModule[$ModuleName]
+        $Repository = [System.IO.Path]::GetFullPath((Join-Path -Path $PSScriptRoot -ChildPath ("..\..\..\" + $PinnedModule.Repository)))
+        # Determine if the repository is missing
+        If ((Test-Path -LiteralPath $Repository -PathType Container) -eq $false) {
+            # Repository is missing; throw, rather than let the tests load another copy
+            throw ("The tests need the " + $PinnedModule.Repository + " repository at " + $Repository + ", with its tag " + $PinnedModule.Tag + "; clone it beside this repository.")
+        }
+        # Set the tag's full reference, so a branch of the same name can't stand in for it
+        $TagRef = "refs/tags/" + $PinnedModule.Tag
+        # Determine if the tag is missing; a missing tag fails the run, it never skips a test
+        If ((Invoke-OZOTestGit -ArgumentList @("-C", $Repository, "rev-parse", "--verify", "--quiet", ($TagRef + "^{commit}"))).Code -ne 0) {
+            # Tag is missing; throw
+            throw ("The tag " + $PinnedModule.Tag + " isn't in " + $Repository + "; the tests take " + $ModuleName + " " + $PinnedModule.Version + " from it. Run 'git fetch --tags' there.")
+        }
+        # Write the module's folder at the tag to a zip archive; this reads the repository and changes nothing in it
+        $Zip = Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath ($ModuleName + ".zip")
+        $Archive = Invoke-OZOTestGit -ArgumentList @("-C", $Repository, "archive", "--format=zip", ("--output=" + $Zip), $TagRef, "--", $ModuleName)
+        # Determine if the archive failed
+        If ($Archive.Code -ne 0 -or (Test-Path -LiteralPath $Zip -PathType Leaf) -eq $false) {
+            # Archive failed; throw with Git's output
+            throw ("git archive of " + $ModuleName + " at " + $PinnedModule.Tag + " in " + $Repository + " exited with " + $Archive.Code + ": " + $Archive.Out)
+        }
+        # Extract it to the module's own folder, <root>\<Name>\<Name>, and remove the archive
+        $PinnedModule.ModuleFolder = Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath $ModuleName
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $PinnedModule.ModuleFolder)
+        Remove-Item -LiteralPath $Zip -Force -ErrorAction Stop
+        # Set the path of the manifest inside the extracted folder
+        $PinnedModule.Manifest = Join-Path -Path $PinnedModule.ModuleFolder -ChildPath ($ModuleName + "\" + $ModuleName + ".psd1")
+        # Determine if the tag holds no manifest, or another version than the one the script requires
+        If ((Test-Path -LiteralPath $PinnedModule.Manifest -PathType Leaf) -eq $false -or [Version](Import-PowerShellDataFile -LiteralPath $PinnedModule.Manifest).ModuleVersion -ne $PinnedModule.Version) {
+            # Wrong content; throw
+            throw ("The tag " + $PinnedModule.Tag + " in " + $Repository + " doesn't hold " + $ModuleName + " " + $PinnedModule.Version + " at " + $ModuleName + "\" + $ModuleName + ".psd1.")
+        }
     }
-    # Set the tag's full reference, so a branch of the same name can't stand in for it
-    $TagRef = "refs/tags/" + $PinnedModule.Tag
-    # Determine if the tag is missing; a missing tag fails the run, it never skips a test
-    If ((Invoke-OZOTestGit -ArgumentList @("-C", $Repository, "rev-parse", "--verify", "--quiet", ($TagRef + "^{commit}"))).Code -ne 0) {
-        # Tag is missing; throw
-        throw ("The tag " + $PinnedModule.Tag + " isn't in " + $Repository + "; the tests take " + $ModuleName + " " + $PinnedModule.Version + " from it. Run 'git fetch --tags' there.")
+    # Iterate over the modules to import each one, once per session and in the #Requires order; importing a module with classes again can hide mocks from them on 5.1
+    ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
+        # Get the module's entry, the folder its manifest is in, and any copies already loaded
+        $PinnedModule = $script:OZOPinnedModule[$ModuleName]
+        $PinnedModuleBase = Split-Path -Path $PinnedModule.Manifest -Parent
+        $LoadedModule = @(Get-Module -Name $ModuleName)
+        # Determine if the module isn't loaded yet
+        If ($LoadedModule.Count -eq 0) {
+            # Not loaded; import the copy from the tag
+            Import-Module -Name $PinnedModule.Manifest -ErrorAction Stop
+        # ElseIf determine if another copy is loaded
+        } ElseIf ($LoadedModule.Count -gt 1 -or [String]::Equals($LoadedModule[0].ModuleBase.TrimEnd("\"), $PinnedModuleBase.TrimEnd("\"), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
+            # Another copy is loaded; throw, because the tests must run against the copy from the tag
+            throw ("Another copy of " + $ModuleName + " is loaded (" + (@($LoadedModule | ForEach-Object { $_.ModuleBase }) -join "; ") + "). Run the tests in a new session.")
+        }
     }
-    # Write the module's folder at the tag to a zip archive; this reads the repository and changes nothing in it
-    $Zip = Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath ($ModuleName + ".zip")
-    $Archive = Invoke-OZOTestGit -ArgumentList @("-C", $Repository, "archive", "--format=zip", ("--output=" + $Zip), $TagRef, "--", $ModuleName)
-    # Determine if the archive failed
-    If ($Archive.Code -ne 0 -or (Test-Path -LiteralPath $Zip -PathType Leaf) -eq $false) {
-        # Archive failed; throw with Git's output
-        throw ("git archive of " + $ModuleName + " at " + $PinnedModule.Tag + " in " + $Repository + " exited with " + $Archive.Code + ": " + $Archive.Out)
+} Catch {
+    # Setup failed; keep the error, remove the folder so a failed run leaves nothing behind, and throw the error again
+    $SetupError = $_
+    Try {
+        Remove-OZOTestPinnedModule
+    } Catch {
+        # The folder couldn't be removed; warn, so that this failure doesn't hide the one that stopped the setup
+        Write-Warning -Message ("Couldn't remove " + $script:OZOPinnedModuleRoot + ": " + $_.Exception.Message)
     }
-    # Extract it to the module's own folder, <root>\<Name>\<Name>, and remove the archive
-    $PinnedModule.ModuleFolder = Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath $ModuleName
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $PinnedModule.ModuleFolder)
-    Remove-Item -LiteralPath $Zip -Force -ErrorAction Stop
-    # Set the path of the manifest inside the extracted folder
-    $PinnedModule.Manifest = Join-Path -Path $PinnedModule.ModuleFolder -ChildPath ($ModuleName + "\" + $ModuleName + ".psd1")
-    # Determine if the tag holds no manifest, or another version than the one the script requires
-    If ((Test-Path -LiteralPath $PinnedModule.Manifest -PathType Leaf) -eq $false -or [Version](Import-PowerShellDataFile -LiteralPath $PinnedModule.Manifest).ModuleVersion -ne $PinnedModule.Version) {
-        # Wrong content; throw
-        throw ("The tag " + $PinnedModule.Tag + " in " + $Repository + " doesn't hold " + $ModuleName + " " + $PinnedModule.Version + " at " + $ModuleName + "\" + $ModuleName + ".psd1.")
-    }
-}
-# Iterate over the modules to import each one, once per session and in the #Requires order; importing a module with classes again can hide mocks from them on 5.1
-ForEach ($ModuleName in $script:OZOPinnedModule.Keys) {
-    # Get the module's entry, the folder its manifest is in, and any copies already loaded
-    $PinnedModule = $script:OZOPinnedModule[$ModuleName]
-    $PinnedModuleBase = Split-Path -Path $PinnedModule.Manifest -Parent
-    $LoadedModule = @(Get-Module -Name $ModuleName)
-    # Determine if the module isn't loaded yet
-    If ($LoadedModule.Count -eq 0) {
-        # Not loaded; import the copy from the tag
-        Import-Module -Name $PinnedModule.Manifest -ErrorAction Stop
-    # ElseIf determine if another copy is loaded
-    } ElseIf ($LoadedModule.Count -gt 1 -or [String]::Equals($LoadedModule[0].ModuleBase.TrimEnd("\"), $PinnedModuleBase.TrimEnd("\"), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
-        # Another copy is loaded; throw, because the tests must run against the copy from the tag
-        throw ("Another copy of " + $ModuleName + " is loaded (" + (@($LoadedModule | ForEach-Object { $_.ModuleBase }) -join "; ") + "). Run the tests in a new session.")
-    }
+    throw $SetupError
 }

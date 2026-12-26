@@ -303,3 +303,200 @@ Describe "Exact module versions and exit codes under #Requires, in a -File child
         }
     }
 }
+
+Describe "The skip rules of these tests, checked with made-up views of what a child finds (1.0.5)" {
+    BeforeAll {
+        # A folder outside the tests' own folders, with a name nothing real has; the helpers only compare paths, so nothing is created
+        $script:Outside = "C:\OZO.Test.Elsewhere\Modules"
+        # Return a module base for a made-up copy: in the TestDrive folder of fakes, in the folder the tags were extracted to, or outside both
+        Function Get-MadeUpBase {
+            Param ([String]$Where, [String]$Name, [String]$Version)
+            Switch ($Where) {
+                "TestDrive" { return (Join-Path -Path $script:Root -ChildPath ("Made-Up\" + $Name + "\" + $Version)) }
+                "PinnedRoot" { return (Join-Path -Path $script:OZOPinnedModuleRoot -ChildPath ($Name + "\" + $Name)) }
+                "Outside" { return ($script:Outside + "\" + $Name + "\" + $Version) }
+                default { throw ("Unknown place: " + $Where) }
+            }
+        }
+        # Return a made-up copy, shaped like the ones Get-ChildModuleView returns
+        Function New-MadeUpCopy {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it returns an object and changes nothing.')]
+            [CmdletBinding()]
+            Param ([String]$Where, [String]$Name, [String]$Version)
+            return [PSCustomObject]@{ Name = $Name; Version = [Version]$Version; ModuleBase = (Get-MadeUpBase -Where $Where -Name $Name -Version $Version) }
+        }
+        # Return a version just above or below a pinned one, so these tests follow the table in OZOTestModules.ps1 when a pin moves
+        Function Get-PinNeighbour {
+            Param ([String]$Name, [ValidateSet("above", "below")][String]$Direction)
+            $Exact = $script:Pin[$Name].Version
+            # The next patch version above; below, the patch version before it, or the minor version before it when the patch number is 0 (1.11.0 gives 1.10.0)
+            If ($Direction -eq "above") { return ([Version]::new($Exact.Major, $Exact.Minor, ($Exact.Build + 1))).ToString() }
+            If ($Exact.Build -gt 0) { return ([Version]::new($Exact.Major, $Exact.Minor, ($Exact.Build - 1))).ToString() }
+            If ($Exact.Minor -gt 0) { return ([Version]::new($Exact.Major, ($Exact.Minor - 1), 0)).ToString() }
+            return ([Version]::new(($Exact.Major - 1), 0, 0)).ToString()
+        }
+    }
+    Context "Test-OwnFolder" {
+        It "is True for <Case>" -ForEach @(
+            @{ Case = "the TestDrive folder of fakes itself"; Where = "Root"; Suffix = "" }
+            @{ Case = "that folder with a trailing backslash"; Where = "Root"; Suffix = "\" }
+            @{ Case = "a folder inside it"; Where = "Root"; Suffix = "\Logger\OZOLogger\9.8.7" }
+            @{ Case = "the folder the tags were extracted to"; Where = "PinnedRoot"; Suffix = "" }
+            @{ Case = "a folder inside that one"; Where = "PinnedRoot"; Suffix = "\OZO\OZO" }
+        ) {
+            $Base = $(If ($Where -eq "Root") { $script:Root } Else { $script:OZOPinnedModuleRoot })
+            Test-OwnFolder -Path ($Base + $Suffix) | Should -BeTrue
+            # Windows paths don't differ by case
+            Test-OwnFolder -Path ($Base + $Suffix).ToUpperInvariant() | Should -BeTrue
+        }
+        It "is False for <Case>" -ForEach @(
+            @{ Case = "a folder outside both"; Where = "Outside"; Suffix = "\OZO\9.8.7" }
+            @{ Case = "the parent of the TestDrive folder of fakes"; Where = "RootParent"; Suffix = "" }
+            @{ Case = "a folder beside the TestDrive folder of fakes whose name only starts with its name"; Where = "Root"; Suffix = ".Other\OZO\9.8.7" }
+            @{ Case = "a folder beside the extracted tags whose name only starts with that folder's name"; Where = "PinnedRoot"; Suffix = "0\OZO\OZO" }
+        ) {
+            $Base = $(Switch ($Where) { "Root" { $script:Root } "PinnedRoot" { $script:OZOPinnedModuleRoot } "RootParent" { Split-Path -Path $script:Root -Parent } default { $script:Outside } })
+            Test-OwnFolder -Path ($Base + $Suffix) | Should -BeFalse
+        }
+    }
+    Context "Get-ExactCopyElsewhere, the rule that skips a refusal test" {
+        It "returns the copy of exactly this version outside the tests' folders, so the refusal test skips and names it" {
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Outside); Copies = @(New-MadeUpCopy -Where "Outside" -Name "OZO" -Version "9.8.7") }
+            $Found = @(Get-ExactCopyElsewhere -View $MadeUp -Name "OZO" -Version ([Version]"9.8.7"))
+            $Found.Count | Should -Be 1
+            $Found[0] | Should -BeExactly "C:\OZO.Test.Elsewhere\Modules\OZO\9.8.7"
+        }
+        It "returns nothing, so the refusal test runs, when the only copy is <Case>" -ForEach @(
+            @{ Case = "a newer version outside the tests' folders"; Where = "Outside"; CopyName = "OZO"; CopyVersion = "9.8.8" }
+            @{ Case = "an older version outside the tests' folders"; Where = "Outside"; CopyName = "OZO"; CopyVersion = "9.8.6" }
+            @{ Case = "the same version with a fourth part outside the tests' folders"; Where = "Outside"; CopyName = "OZO"; CopyVersion = "9.8.7.1" }
+            @{ Case = "another module of this version outside the tests' folders"; Where = "Outside"; CopyName = "OZOFiles"; CopyVersion = "9.8.7" }
+            @{ Case = "this version in the TestDrive folder of fakes"; Where = "TestDrive"; CopyName = "OZO"; CopyVersion = "9.8.7" }
+            @{ Case = "this version in the folder the tags were extracted to"; Where = "PinnedRoot"; CopyName = "OZO"; CopyVersion = "9.8.7" }
+        ) {
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Outside); Copies = @(New-MadeUpCopy -Where $Where -Name $CopyName -Version $CopyVersion) }
+            @(Get-ExactCopyElsewhere -View $MadeUp -Name "OZO" -Version ([Version]"9.8.7")).Count | Should -Be 0
+        }
+        It "returns nothing when the child finds no copy at all" {
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Outside); Copies = @() }
+            @(Get-ExactCopyElsewhere -View $MadeUp -Name "OZO" -Version ([Version]"9.8.7")).Count | Should -Be 0
+        }
+        It "returns only the exact copies outside the tests' folders from a view that holds every kind" {
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Outside); Copies = @(
+                New-MadeUpCopy -Where "Outside" -Name "OZO" -Version "9.8.8"
+                New-MadeUpCopy -Where "TestDrive" -Name "OZO" -Version "9.8.7"
+                New-MadeUpCopy -Where "Outside" -Name "OZO" -Version "9.8.7"
+                New-MadeUpCopy -Where "PinnedRoot" -Name "OZO" -Version "9.8.7"
+                New-MadeUpCopy -Where "Outside" -Name "OZOFiles" -Version "9.8.7"
+                [PSCustomObject]@{ Name = "OZO"; Version = [Version]"9.8.7"; ModuleBase = "C:\OZO.Test.Second\Modules\OZO\9.8.7" }
+                New-MadeUpCopy -Where "Outside" -Name "OZO" -Version "9.8.6"
+            ) }
+            $Found = @(Get-ExactCopyElsewhere -View $MadeUp -Name "OZO" -Version ([Version]"9.8.7"))
+            $Found.Count | Should -Be 2
+            $Found[0] | Should -BeExactly "C:\OZO.Test.Elsewhere\Modules\OZO\9.8.7"
+            $Found[1] | Should -BeExactly "C:\OZO.Test.Second\Modules\OZO\9.8.7"
+        }
+    }
+    Context "Get-ExactCopyAhead, the rule that skips the tests that check where the modules came from" {
+        BeforeAll {
+            # The tests' own folders as a child is given them, and made-up folders a child might search before and after them
+            $script:OwnFolders = @($script:Pin["OZO"].ModuleFolder, $script:LoggerFolder, $script:Pin["OZOFiles"].ModuleFolder)
+            $script:Before = "C:\OZO.Test.Before\Modules"
+            $script:After = "C:\OZO.Test.After\Modules"
+        }
+        It "returns the exact <_> in a folder searched before the tests' folders, as a PowerShell 7 child has it" -ForEach @("OZO", "OZOLogger", "OZOFiles") {
+            $Exact = $script:Pin[$_].Version.ToString()
+            $Base = $script:Before + "\" + $_ + "\" + $Exact
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before) + $script:OwnFolders + @($script:After); Copies = @([PSCustomObject]@{ Name = $_; Version = [Version]$Exact; ModuleBase = $Base }) }
+            $Found = @(Get-ExactCopyAhead -View $MadeUp)
+            $Found.Count | Should -Be 1
+            $Found[0] | Should -BeExactly $Base
+        }
+        It "returns nothing for the exact <_> in a folder searched after the tests' folders, as a Windows PowerShell 5.1 child has it" -ForEach @("OZO", "OZOLogger", "OZOFiles") {
+            $Exact = $script:Pin[$_].Version.ToString()
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before) + $script:OwnFolders + @($script:After); Copies = @([PSCustomObject]@{ Name = $_; Version = [Version]$Exact; ModuleBase = ($script:After + "\" + $_ + "\" + $Exact) }) }
+            @(Get-ExactCopyAhead -View $MadeUp).Count | Should -Be 0
+        }
+        It "returns nothing for <ModuleName> one version <Direction> the exact one, in a folder searched before the tests' folders" -ForEach @(
+            @{ ModuleName = "OZO"; Direction = "above" }
+            @{ ModuleName = "OZOLogger"; Direction = "above" }
+            @{ ModuleName = "OZOFiles"; Direction = "above" }
+            @{ ModuleName = "OZO"; Direction = "below" }
+            @{ ModuleName = "OZOLogger"; Direction = "below" }
+            @{ ModuleName = "OZOFiles"; Direction = "below" }
+        ) {
+            $Near = Get-PinNeighbour -Name $ModuleName -Direction $Direction
+            $Near | Should -Not -Be $script:Pin[$ModuleName].Version.ToString()
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before) + $script:OwnFolders; Copies = @([PSCustomObject]@{ Name = $ModuleName; Version = [Version]$Near; ModuleBase = ($script:Before + "\" + $ModuleName + "\" + $Near) }) }
+            @(Get-ExactCopyAhead -View $MadeUp).Count | Should -Be 0
+        }
+        It "returns nothing for the tests' own exact copies, though the child finds them" {
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before) + $script:OwnFolders; Copies = @(
+                [PSCustomObject]@{ Name = "OZO"; Version = $script:Pin["OZO"].Version; ModuleBase = $script:PinBase["OZO"] }
+                [PSCustomObject]@{ Name = "OZOLogger"; Version = $script:Pin["OZOLogger"].Version; ModuleBase = (Join-Path -Path $script:LoggerFolder -ChildPath ("OZOLogger\" + $script:Pin["OZOLogger"].Version)) }
+                [PSCustomObject]@{ Name = "OZOFiles"; Version = $script:Pin["OZOFiles"].Version; ModuleBase = $script:PinBase["OZOFiles"] }
+            ) }
+            @(Get-ExactCopyAhead -View $MadeUp).Count | Should -Be 0
+        }
+        It "returns nothing for an exact copy in a folder the child doesn't search, whose name only starts with the first folder's name" {
+            $Exact = $script:Pin["OZO"].Version.ToString()
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before) + $script:OwnFolders; Copies = @([PSCustomObject]@{ Name = "OZO"; Version = [Version]$Exact; ModuleBase = ($script:Before + ".Other\OZO\" + $Exact) }) }
+            @(Get-ExactCopyAhead -View $MadeUp).Count | Should -Be 0
+        }
+        It "returns nothing when the tests' folders come first" {
+            $Exact = $script:Pin["OZOFiles"].Version.ToString()
+            $MadeUp = [PSCustomObject]@{ Folders = $script:OwnFolders + @($script:After); Copies = @([PSCustomObject]@{ Name = "OZOFiles"; Version = [Version]$Exact; ModuleBase = ($script:After + "\OZOFiles\" + $Exact) }) }
+            @(Get-ExactCopyAhead -View $MadeUp).Count | Should -Be 0
+        }
+        It "throws, so the test fails and never skips, when the child searches none of the tests' folders" {
+            $Exact = $script:Pin["OZO"].Version.ToString()
+            $MadeUp = [PSCustomObject]@{ Folders = @($script:Before, $script:After); Copies = @([PSCustomObject]@{ Name = "OZO"; Version = [Version]$Exact; ModuleBase = ($script:Before + "\OZO\" + $Exact) }) }
+            { Get-ExactCopyAhead -View $MadeUp } | Should -Throw -ExpectedMessage "The child doesn't search the tests' module folders: C:\OZO.Test.Before\Modules; C:\OZO.Test.After\Modules"
+        }
+    }
+}
+
+Describe "The module setup of these tests, when it fails (OZOTestModules.ps1)" {
+    It "removes its folder in the temporary folder and still reports the failure, here Git missing from the PATH" {
+        # A child of this PowerShell dot-sources the setup with a PATH that holds only the system folder, so git.exe isn't found; the setup has created its folder by then. Before the fix the folder stayed, one for each failed run
+        $Setup = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\OZOTestModules.ps1")).ProviderPath
+        $Probe = Join-Path -Path $TestDrive -ChildPath "OZO.Test.SetupFailure.ps1"
+        [System.IO.File]::WriteAllText($Probe, ((@(
+            'Param ([String]$Setup)'
+            'Try { . $Setup } Catch { [Console]::WriteLine("SETUP-THREW " + $_.Exception.Message) }'
+            '[Console]::WriteLine("SETUP-ROOT " + $script:OZOPinnedModuleRoot)'
+            '[Console]::WriteLine("SETUP-ROOT-EXISTS " + (Test-Path -LiteralPath $script:OZOPinnedModuleRoot))'
+        ) -join "`r`n") + "`r`n"), [System.Text.Encoding]::ASCII)
+        $Exe = (Get-Process -Id $PID).Path
+        $SavedPath = [Environment]::GetEnvironmentVariable("PATH", "Process")
+        $Left = ""
+        Try {
+            [Environment]::SetEnvironmentVariable("PATH", [Environment]::SystemDirectory, "Process")
+            # Standard error is merged so a failure shows in the output; a 5.1 child's stderr can become an ErrorRecord, so keep the preference at Continue
+            $ErrorActionPreference = "Continue"
+            $Lines = @(& $Exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Probe -Setup $Setup 2>&1 | ForEach-Object { [String]$_ })
+        } Finally {
+            [Environment]::SetEnvironmentVariable("PATH", $SavedPath, "Process")
+        }
+        Try {
+            $Out = $Lines -join "`n"
+            # The child's folder is named by the child's process ID, so it is another one than this run's
+            $RootLine = @($Lines | Where-Object { $_ -clike "SETUP-ROOT *" })
+            $RootLine.Count | Should -Be 1 -Because $Out
+            $Left = $RootLine[0].Substring(11).Trim()
+            (Split-Path -Path $Left -Leaf) | Should -Match '^OZO\.Test\.ImplementPrerequisites\.\d+$'
+            $Left | Should -Not -Be $script:OZOPinnedModuleRoot
+            # The setup failed for the reason arranged, and said so
+            $Out | Should -Match "(?m)^SETUP-THREW The tests need Git \(git\.exe on the PATH\)"
+            # Its folder is gone
+            $Out | Should -Match "(?m)^SETUP-ROOT-EXISTS False\s*$"
+            Test-Path -LiteralPath $Left | Should -BeFalse
+        } Finally {
+            # Determine if a failing setup left its folder; only a folder with the setup's own kind of name, and never this run's
+            If ($Left -ne "" -and $Left -ne $script:OZOPinnedModuleRoot -and (Split-Path -Path $Left -Leaf) -match '^OZO\.Test\.ImplementPrerequisites\.\d+$' -and (Test-Path -LiteralPath $Left -PathType Container) -eq $true) {
+                # Folder was left; remove it, so this test leaves nothing behind when it fails
+                Remove-Item -LiteralPath $Left -Recurse -Force -ErrorAction Stop
+            }
+        }
+    }
+}
