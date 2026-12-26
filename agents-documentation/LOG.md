@@ -1,5 +1,12 @@
 # Session log
 
+## 2026-12-26 (consultant: member threat model agreed)
+
+- Agents: the consultant; PaulBlart (drafted the file and its report earlier the same day).
+- The member threat model agreed with the human, choice by choice (D34): tier Published; three accepted-risk rows kept, four old findings moved to "Noted" as out of scope.
+- The human decided exact module versions for every OZO Lab script (not built) and queued a diff-scoped security review of 1.0.1 to 1.0.4.
+- Documentation only: no code changed, no suite run. The new file is ASCII; links checked.
+
 ## 2026-12-25 (consultant: v1.0.4 released)
 
 - Agents: the consultant. The human approved the drafts.
