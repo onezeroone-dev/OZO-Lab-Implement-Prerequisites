@@ -2,6 +2,8 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-26|1.0.5|Changed: requires exact module versions: OZO 1.11.0, OZOFiles 1.4.0 and OZOLogger 1.2.1. Earlier versions accepted OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1 or any later version. The script now stops before it starts, with exit code `1`, unless these three exact versions are installed; a newer version alone isn't enough. Install or update the script with `Install-Script` or `Update-Script`, which is the documented way to get the modules it requires. If the script still says that a module is missing, install the exact version, for example `Install-Module -Name OZO -RequiredVersion 1.11.0`; it installs beside any other version, so nothing needs removing. In Windows PowerShell 5.1 the message names the module but not the version. Parameters, outputs and exit codes are unchanged.|
+|2026-Dec-26|1.0.5|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.5`.|
 |2026-Dec-24|1.0.4|Changed: `-Customization` downloads the OZO Lab release v2.1.1 by default, pinned to its commit `a3c9e77aa3532a792abcd0755fafd15abe585051`. Its domain controller installs OZOFiles 1.4.0.|
 |2026-Dec-24|1.0.4|Changed: downloads identify themselves as `ozo-lab-implement-prerequisites/1.0.4`.|
 |2026-Dec-24|1.0.4|Changed: the script is now released under the GNU General Public License, version 3 only (GPL-3.0-only). Earlier versions keep the GNU General Public License, version 2 only (GPL-2.0-only).|

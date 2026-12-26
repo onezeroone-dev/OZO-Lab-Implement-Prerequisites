@@ -77,15 +77,26 @@ Describe "Script file" {
     It "spells every return keyword in lowercase" {
         @($script:Tokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Return -and $_.Text -cne "return" }).Count | Should -Be 0
     }
-    It "requires elevation, Windows PowerShell 5.1 or later, OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1" {
+    It "requires elevation and Windows PowerShell 5.1 or later" {
         $Requirements = $script:Ast.ScriptRequirements
         $Requirements.IsElevationRequired | Should -BeTrue
         $Requirements.RequiredPSVersion | Should -Be ([Version]"5.1")
-        $Modules = @{}
-        ForEach ($Module in $Requirements.RequiredModules) { $Modules[$Module.Name] = $Module.Version }
-        $Modules["OZO"] | Should -Be ([Version]"1.10.0")
-        $Modules["OZOFiles"] | Should -Be ([Version]"1.3.0")
-        $Modules["OZOLogger"] | Should -Be ([Version]"1.2.1")
+    }
+    It "requires exactly OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0, by RequiredVersion, with OZOLogger before OZOFiles (1.0.5)" {
+        # The whole line, written out: line 2 of the script
+        @(Get-Content -LiteralPath $script:ScriptPath)[1] | Should -BeExactly '#Requires -Modules @{ModuleName="OZO";RequiredVersion="1.11.0"},@{ModuleName="OZOLogger";RequiredVersion="1.2.1"},@{ModuleName="OZOFiles";RequiredVersion="1.4.0"}'
+        # And as PowerShell reads it: the order matters, because OZOFiles' own requirement (OZOLogger 1.1.0 or later) is met by the exact OZOLogger only when that one is loaded first
+        $Modules = @($script:Ast.ScriptRequirements.RequiredModules)
+        @($Modules | ForEach-Object { $_.Name }) | Should -Be @("OZO", "OZOLogger", "OZOFiles")
+        @($Modules | ForEach-Object { [String]$_.RequiredVersion }) | Should -Be @("1.11.0", "1.2.1", "1.4.0")
+        # Exact means no minimum and no maximum: a ModuleVersion entry would accept any later version
+        ForEach ($Module in $Modules) {
+            $Module.Version | Should -BeNullOrEmpty -Because ($Module.Name + " must be required by RequiredVersion, not by a minimum (ModuleVersion)")
+            $Module.MaximumVersion | Should -BeNullOrEmpty
+        }
+    }
+    It "has only the three #Requires lines, so no second one can add a module or loosen a version" {
+        @(Get-Content -LiteralPath $script:ScriptPath | Where-Object { $_ -match '^\s*#Requires\b' }).Count | Should -Be 3
     }
     It "sets strict mode" {
         $script:Text | Should -Match '(?m)^Set-StrictMode -Version Latest'
@@ -241,8 +252,8 @@ Describe "Script file" {
 }
 
 Describe "PSScriptInfo" {
-    It "has version 1.0.4 and its own GUID, not the old scripts' GUIDs" {
-        $script:Text | Should -Match '(?m)\.VERSION 1\.0\.4\r?$'
+    It "has version 1.0.5 and its own GUID, not the old scripts' GUIDs" {
+        $script:Text | Should -Match '(?m)\.VERSION 1\.0\.5\r?$'
         $script:Text | Should -Match '\.GUID 30ec7a25-92c3-49a3-8a31-304044fb6d2b'
         $script:Text | Should -Not -Match '2a8769c1-6be2-44f3-ae17-47b4138ea2fa|63ebd3a1-0d72-4090-9226-10db30d2e82f'
     }
@@ -396,9 +407,15 @@ Describe "Parameters and help" {
         $Notes | Should -Match ([Regex]::Escape("https://www.gnu.org/licenses/gpl-3.0.html"))
         # The permission sentence must grant version 3 only; the SPDX line alone would let an "or later" clause survive
         $Notes | Should -Match ([Regex]::Escape("General Public License as published by the Free Software Foundation, version 3 only."))
-        # Not a bare "or later": .NOTES rightly says "OZO module (1.10.0 or later)"
         $Notes | Should -Not -Match 'any later version|GPL-3\.0-or-later'
         $Notes.Trim() | Should -Match "for details\.$"
+    }
+    It "names the exact module versions in .NOTES, with no 'or later' (1.0.5)" {
+        $Notes = ($script:Help.alertSet | Out-String) -replace '\s+', ' '
+        # One sentence ties "exact" to the three versions; the script refuses a host that has only a later version, so the help must not say "or later" anywhere
+        $Notes | Should -Match "\bexact versions\b[^.]*\bOZO 1\.11\.0\b[^.]*\bOZOFiles 1\.4\.0\b[^.]*\bOZOLogger 1\.2\.1\."
+        $Notes | Should -Not -Match '\bor later\b'
+        $Notes | Should -Not -Match '1\.10\.0|1\.3\.0'
     }
     It "documents the <_> parameter, with a HelpMessage matching its first sentence" -ForEach @("Customization", "Installation", "FeatureName", "InternalIP", "InternalSwitchName", "LocalGroup", "Member", "PrefixLength", "Subnet", "OscdimgExePath", "SimExePath", "WinAdkFileUri", "WinAdkPath", "LabPath", "LabZipPath", "LabReleaseUri", "LabReleaseCommit", "EvaluationISOs", "LinuxISOs", "CustomISOPaths") {
         $Name = $_

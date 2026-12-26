@@ -4,7 +4,7 @@
     .DESCRIPTION
     Dot-source this script in a BeforeAll block, call New-OZOScriptUnderTest once and Add-OZOTestFailClosedMock once, then call Add-OZOTestMock in a BeforeEach block and Restore-OZOTestEnvironmentVariable in an AfterEach block.
 
-    The script declares #Requires -RunAsAdministrator and #Requires -Modules for OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. This file loads the development OZO and OZOFiles modules from the sibling repos (OZOTestModules.ps1), never a copy from the PowerShell Gallery. The script's calls to Get-OZOUserInteractive, Get-OZOYesNo, Get-OZOPendingReboot, Save-OZODownload and New-OZOLogger are mocked; the other module functions run for real, with the CIM and signature commands they call mocked inside the OZO module (Mock -ModuleName OZO). New-OZODirectoryWithSecurity runs for real on the TestDrive, with an ACL the unelevated test account can own (Get-OZOTestDirectorySecurity).
+    The script declares #Requires -RunAsAdministrator and #Requires -Modules for exactly OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0. New-OZOScriptUnderTest writes a copy without the #Requires lines, and reading the command line from the fake host, under the Pester TestDrive; the script itself is not changed, and the tests check that its #Requires lines are still there. This file loads those exact versions from the module repositories' Git tags (OZOTestModules.ps1), never a working tree, an installed copy or a copy from the PowerShell Gallery. The script's calls to Get-OZOUserInteractive, Get-OZOYesNo, Get-OZOPendingReboot, Save-OZODownload and New-OZOLogger are mocked; the other module functions run for real, with the CIM and signature commands they call mocked inside the OZO module (Mock -ModuleName OZO). New-OZODirectoryWithSecurity runs for real on the TestDrive, with an ACL the unelevated test account can own (Get-OZOTestDirectorySecurity).
 
     Safeguards: this script throws in an elevated session; Add-OZOTestFailClosedMock makes every command that changes the host or reaches the network throw unless a test mocks it, and every CIM call inside the OZO module too; Add-OZOTestMock points $Env:TEMP at the TestDrive; and New-OZOTestEnvironment puts every path under the TestDrive.
 
@@ -21,7 +21,7 @@ If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Se
     throw "Run the unit tests in a session that isn't elevated. They mock every change and never need Administrator rights."
 }
 
-# Load the development OZO and OZOFiles modules, which the script requires; this throws if either is missing or too old
+# Load the exact OZO, OZOLogger and OZOFiles versions the script requires, from their Git tags; this throws if Git, a repository or a tag is missing
 . (Join-Path -Path $PSScriptRoot -ChildPath "OZOTestModules.ps1")
 
 # Set the parameters of the stub functions, for commands that aren't installed; the stubs only need the parameters that the script passes
@@ -674,7 +674,7 @@ Function Get-OZOTestState {
 Function Remove-OZOTestState {
     <#
         .SYNOPSIS
-        Removes the global fake host, the saved environment variables and the stubs.
+        Removes the global fake host, the saved environment variables, the stubs and the folder the module tags were extracted to.
         .EXAMPLE
         AfterAll { Remove-OZOTestState }
         Cleans up after the tests in a file.
@@ -691,6 +691,8 @@ Function Remove-OZOTestState {
     }
     # Remove the global certificate helper
     Remove-Item -Path "Function:\global:Get-OZOTestCertificate" -ErrorAction SilentlyContinue
+    # Remove the folder the module tags were extracted to; the next test file extracts them again
+    Remove-OZOTestPinnedModule
     # Determine if stubs were defined
     If ($null -ne (Get-Variable -Name OZOTestStubNames -Scope Global -ErrorAction SilentlyContinue)) {
         ForEach ($CommandName in $global:OZOTestStubNames) {
