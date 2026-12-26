@@ -1,5 +1,32 @@
 # Session log
 
+## 2026-12-26, third session (OZOLogger pin 1.2.2; runner exits 1; Contesta's official run)
+
+Agents: the consultant, Pshelly (pin move; runner fix), Commela (README, CHANGELOG, comments, DECISIONS wording), Contesta (official run and audit).
+- Pshelly: OZOLogger pin 1.2.1 to 1.2.2 (D36), tests from tag `v1.2.2`, newer fake 1.2.3, older fake 1.2.1; two places the earlier list missed (`Script.Tests.ps1:416`, `Requires.Tests.ps1:264`, escaped patterns). Then the runner exits 1 on any failure (D37, the human) with `Runner.Tests.ps1` (7 tests; 4 fail on the old line; 256 failures read as `$?` 0 from Git Bash before).
+- Commela: one PSResourceGet sentence in the README (proven on PowerShell 7 with PSResourceGet 1.2.1 only), the CHANGELOG row, comments, "Superseded in part" on D35.
+- Contesta: green and sound. 567 passed, 6 skipped on 7 and 64-bit 5.1; 190, 0 skipped from 32-bit; PSSA 0. Mutants, all killed: IP105B-P1 (line 2 back to 1.2.1), P2 (`.NOTES` stale), P3 (tag `v1.2.1` with version 1.2.2), P4 (tag and version 1.2.1), P5 (good fake at 1.2.1), P6 (newer fake equal to the pin), R1 (old exit line), R2 to R7 (other runner changes), T2 (the earlier survivor) and T3 to T6 (skip helpers), X1 (no cleanup in the `Catch`). E1, E2: the runner with 256 failures gives `$?` 1; E3: Pester's `Run.Exit` with 256 failures gives `$?` 0 (her medium finding, the 32-bit command in KNOWLEDGE.md).
+
+## 2026-12-26, second session (test findings; OZOLogger 1.2.2 first)
+
+Agents: the consultant, Pshelly (low test findings), PaulBlart (review of 1.0.1 to 1.0.5, the exact-pin check).
+- Pshelly: skip-helper tests (34), temp folder removed on a setup throw, KNOWLEDGE; 557 passed, 9 skipped on 7 and 5.1; 183/0/0 from 32-bit 5.1. Not yet Contesta's run.
+- PaulBlart: no critical/high/medium; L1 Low (`-LabReleaseUri` not checked for https; records overstate). THREAT-MODEL.md reworded (the pin limits accidents and drift).
+- The human: OZOLogger 1.2.2 (GPL-3.0-only) is released first and the pin moves to it. Pin places: script `:2`, `:124`; `Tests/Support/OZOTestModules.ps1:7,17`; `OZOTestDoubles.ps1:7`; `Tests/Live/Live.Tests.ps1:13`; `Script.Tests.ps1:85,87,91`; `Requires.Tests.ps1:25,27,198,201,206,239,252,274,277,280` and the fakes at `:35,36,181,248,253,261,274,277` (1.2.2 becomes 1.2.3, 1.2.0 becomes 1.2.1); `CHANGELOG.md:5`; `KNOWLEDGE.md:32,50,71,111`.
+
+## 2026-12-26 (consultant: member threat model agreed)
+
+- Agents: the consultant; PaulBlart (drafted the file and its report earlier the same day).
+- The member threat model agreed with the human, choice by choice (D34): tier Published; three accepted-risk rows kept, four old findings moved to "Noted" as out of scope.
+- The human decided exact module versions for every OZO Lab script (not built) and queued a diff-scoped security review of 1.0.1 to 1.0.4.
+- Documentation only: no code changed, no suite run. The new file is ASCII; links checked.
+
+## 2026-12-25 (consultant: v1.0.4 released)
+
+- Agents: the consultant. The human approved the drafts.
+- PR #5 squash-merged as `9f94159ec9e00a9c560dc1a9f723b479580069b5`; release https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.4 (tag checked: points at the merge commit). `development` rebuilt from `main` and force-pushed with lease.
+- The human published to the PowerShell Gallery. The consultant's nupkg check passed: id `ozo-lab-implement-prerequisites`, version 1.0.4; dependencies OZO 1.10.0, OZOFiles 1.3.0, OZOLogger 1.2.1 = `#Requires`; signature Valid, thumbprint 19427FB7..., timestamped; script = `git -c core.autocrlf=false archive v1.0.4` + CRLF + signature block.
+
 ## 2026-12-25 (consultant: 1.0.4 release prep, overnight; Contesta green and sound)
 
 - Agents: the consultant, Contesta (audit, twice), Pshelly (licence tests, entry below).

@@ -25,7 +25,13 @@ They're in git history if needed.
   `#Requires` and mock every OZO function. After Contesta's audit fixes
   (Pshelly, 2026-12-05): still 308/308 on all three, exit 0. After the
   follow-ups from Contesta's notes (Pshelly, 2026-12-05): still 308/308 on
-  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes. **Verified** 2026-12-10 (Pshelly, after Contesta's findings): 446/446 on 7 and 5.1, exit 0; PSSA 0. **Verified** 2026-12-25 (Pshelly, licence tests added): 508 tests, 506 passed and 2 skipped (the by-design 5.1 RQ4 refusal cases) on 7 and 5.1, exit 0; PSSA 0.
+  all three and on 5.1 `-NonInteractive`, exit 0. The runner now writes a warning naming each skipped test and its reason; skips don't change the exit code. After `.EXTERNALMODULEDEPENDENCIES` was emptied and its test added (Pshelly, 2026-12-05): 309/309 on pwsh 7, 5.1 (call operator) and pwsh 7 `-NonInteractive`, exit 0; PSSA 0; `Test-ScriptFileInfo` passes. **Verified** 2026-12-10 (Pshelly, after Contesta's findings): 446/446 on 7 and 5.1, exit 0; PSSA 0. **Verified** 2026-12-25 (Pshelly, licence tests added): 508 tests, 506 passed and 2 skipped (the by-design 5.1 RQ4 refusal cases) on 7 and 5.1, exit 0; PSSA 0. **Verified** 2026-12-26 (Pshelly, 1.0.5, exact module versions): 531 tests, 522 passed and 9 skipped on 7 and 5.1, exit 0; PSSA 0. The 9 skips are the 5.1 RQ4 refusal cases, because this host has OZO 1.11.0, OZOFiles 1.4.0 and OZOLogger 1.2.1 in `C:\Program Files\WindowsPowerShell\Modules`, which a 5.1 child always searches; on a host without them there, they run. **Verified** 2026-12-26 (Pshelly, after Contesta's low findings; tests only): 566 tests, 557 passed and 9 skipped (the same nine) on 7 and 64-bit 5.1, exit 0; PSSA 0 (7). **Verified** 2026-12-26 (Pshelly, the OZOLogger pin moved to 1.2.2, D36): 566 tests, 560 passed and 6 skipped on 7 and 64-bit 5.1, exit 0; 183 passed, 0 skipped from 32-bit 5.1, exit 0; PSSA 0. Six skips, not nine, because this host has OZOLogger 1.2.1 installed and not 1.2.2: the three 5.1 RQ4 OZOLogger cases now run (and pass), and the six OZO and OZOFiles ones still skip. Once OZOLogger 1.2.2 is installed for all users here, it is nine again.
+- **The runner exits 0 or 1, never the failure count (D37, 2026-12-26).** Until then it exited with max(1, failed tests + failed containers + failed blocks), which Git Bash reads modulo 256: with the old exit line, 256 failing tests gave `$LASTEXITCODE` 256 in PowerShell and `$?` 0 in Git Bash (**Verified**, scratch copy, 7), and Git Bash is how agents start the 5.1 run. On a failed run it now writes `Failed: <n> test(s), <n> test file(s), <n> setup block(s)` (also with `-Output None`), and in every run `Skipped tests: <n>`, both on the information stream, which a `-File` child prints. **Every recorded run should state the skip count.** `Tests/Unit/Runner.Tests.ps1` (7 tests, about 25 seconds on 7 and 40 on 5.1) runs a copy of the runner, with a Unit folder of its own in the TestDrive, as a `-File` child of the running edition: 3 and 256 failures, `-Output None`, a file that can't load and a failed `BeforeAll` give 1; a pass, with and without a skip, gives 0. With the old exit line four of the seven fail on 7 and 5.1 ("Expected 1, but got 256", "got 3", "got 2" twice; **Verified** in a scratch copy). The runner has no `-Path` or `-ExpectedSkipped`, unlike OZO-Lab-Customize-ISOs', so the 32-bit command below still calls Pester itself; **its `Run.Exit` exits with Pester's own failure count, so read its result from the "Tests Passed" line, not from `$?`** (**Inferred** from Pester's documentation of `Run.Exit`; not run with 256 failures). **Verified** 2026-12-26 (Pshelly, after this change): 573 tests, 567 passed and 6 skipped (the same six as above), exit 0, on 7 and 64-bit 5.1; 190 passed, 0 skipped, exit 0 from 32-bit 5.1 with `.\Tests\Unit\Runner.Tests.ps1` added to the command below; PSSA 0. Not yet Contesta's run.
+- **The nine 5.1 refusal cases (RQ4) run from 32-bit Windows PowerShell 5.1** on a host that has the pins installed for all users: its child is 32-bit too and searches `C:\Program Files (x86)\WindowsPowerShell\Modules`, which holds no OZO module here. Only `Requires.Tests.ps1` and `Script.Tests.ps1`; the whole suite isn't a 32-bit suite (17 tests in `Prerequisites.Tests.ps1` fail that way, not investigated; Contesta). From the repo root, in Git Bash or the Bash tool:
+  `env -u PSModulePath 'C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -ExecutionPolicy Bypass -Command 'Import-Module -Name Pester -MinimumVersion 5.5.0; $Configuration = New-PesterConfiguration; $Configuration.Run.Path = ".\Tests\Unit\Requires.Tests.ps1", ".\Tests\Unit\Script.Tests.ps1"; $Configuration.Run.Exit = $true; Invoke-Pester -Configuration $Configuration'`
+  **Verified** 2026-12-26: 148 passed, 0 failed, 0 skipped (Contesta, her own runner); 183 passed, 0 failed, 0 skipped, exit 0 with this command after the 35 tests below were added (Pshelly). From a 32-bit Windows PowerShell console, run the part in single quotes. The child was 32-bit; that a 64-bit 5.1 child refuses the same way is **Inferred** (same engine build).
+- **The unit tests need Git and the module tags (1.0.5).** `Tests\Support\OZOTestModules.ps1` takes OZO 1.11.0, OZOLogger 1.2.2 and OZOFiles 1.4.0 from the tags `v1.11.0`, `v1.2.2` and `v1.4.0` of the module repos cloned beside this one, with `git archive` (it reads the tag; the branch and working tree there don't matter, and nothing there is changed). A missing `git.exe`, repo or tag throws, so the run fails; it never skips. Fix: `git fetch --tags` in the module repo. The modules are extracted to `%TEMP%\OZO.Test.ImplementPrerequisites.<PID>\<Name>\<Name>`, the same path for each test file in a run, and removed in each file's `AfterAll` (`Remove-OZOTestState`). When the setup itself throws, `OZOTestDoubles.ps1` stops before `Remove-OZOTestState` exists, so `OZOTestModules.ps1` removes the folder in its own `Catch` and throws the same error again (test: `Requires.Tests.ps1`, "The module setup of these tests, when it fails", a child with Git off the PATH; it fails on the helper as it was before, on 7 and 5.1). **Verified** 2026-12-26.
+- **When a pin moves:** change line 2 of the script, the `.NOTES` sentence, the table at the top of `OZOTestModules.ps1` (tag and version), the literals in `Script.Tests.ps1` ("requires exactly", "names the exact module versions") and in `Requires.Tests.ps1` (RQ1, RQ4, RQ6, RQ7 and the other-version fakes, which must stay just above and below the pins). The module must be tagged first. The tests of the skip helpers ("Two skip rules", under "Architecture and key facts") need no change: they use made-up versions or read the table in `OZOTestModules.ps1`.
 - **`$script:` inside a mock body or filter is the script under test's scope,** so a test's own `$script:` variable isn't set there (StrictMode throws). `$script:LabPath` only works because the script has a parameter of that name. Pass values through `Get-OZOTestState`. **Verified** 2026-12-10.
 - General PowerShell and Pester pitfalls, including how to start the 5.1 run correctly, are in `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` (moved there 2026-12-05). Only this project's specifics stay here.
 - The help-text tests match **key phrases**, not whole sentences (for example
@@ -42,8 +48,8 @@ They're in git history if needed.
 - `Tests/Unit/Script.Tests.ps1` reads the comment-based help, so run the
   suite after any change to the help, even a documentation-only one.
 - **Live tests** (opt-in, never run yet): `Tests\Live\Live.Tests.ps1`, 11
-  tests. They need an elevated shell, OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1 (dot-sourcing the script
-  hits `#Requires`) and `OZO_LIVE_TESTS=1`. The folder, ownership and
+  tests. They need an elevated shell and exactly OZO 1.11.0, OZOFiles 1.4.0 and OZOLogger 1.2.2 installed (dot-sourcing the script
+  hits `#Requires`; since 1.0.5 a newer version alone is refused) and `OZO_LIVE_TESTS=1`. The folder, ownership and
   junction tests run alone with
   `Invoke-Pester -Path .\Tests\Live -Tag Live -Output Detailed`; the two
   ADK tests are skipped unless the ADK and WDK installer paths are given
@@ -52,16 +58,25 @@ They're in git history if needed.
   0 findings. **Verified** 2026-12-05 (PSScriptAnalyzer 1.25.0).
 - Local tooling on ZA-XPS-8940: Pester 6.2.0, PSScriptAnalyzer 1.25.0,
   OZO 1.9.1, OZOLogger 1.2.1. **Verified** 2026-12-10 (the modules; the
-  other two 2026-12-05).
+  other two 2026-12-05). 2026-12-26: OZO 1.11.0 and 1.7.0, OZOFiles 1.4.0,
+  1.3.0 and 1.2.0, and OZOLogger 1.2.1, all in
+  `C:\Program Files\WindowsPowerShell\Modules`; none in the PowerShell 7
+  folders (the human was cleaning the host up that day, so check again).
 - A real run downloads several GB, installs the ADK, enables Hyper-V and
   creates `C:\ozo-lab`. Don't run it on the workstation as a test.
   **Inferred** from the code.
 
 ## Architecture and key facts
 
-- Version 1.0.4 (`.VERSION`, line 6; not yet released). `#Requires -Version 5.1`, OZO 1.10.0, OZOFiles 1.3.0,
-  OZOLogger 1.2.1, `-RunAsAdministrator`
-  (`ozo-lab-implement-prerequisites.ps1:1-3`, unchanged since 1.0.3). **Verified** 2026-12-25 (Pshelly).
+- Version 1.0.5 (`.VERSION`, line 6; not yet released). `#Requires -Version 5.1`, then exactly OZO 1.11.0,
+  OZOLogger 1.2.2 and OZOFiles 1.4.0 by `RequiredVersion`, in that order, then `-RunAsAdministrator`
+  (`ozo-lab-implement-prerequisites.ps1:1-3`). **Verified** 2026-12-26 (Pshelly; the logger pin moved from 1.2.1 to 1.2.2 the same day, D36). 1.0.1 to 1.0.4 required
+  OZO 1.10.0, OZOFiles 1.3.0 and OZOLogger 1.2.1 as minimums. OZOLogger comes before OZOFiles on purpose:
+  OZOFiles 1.4.0 requires OZOLogger 1.1.0 or later, which the logger already loaded meets, so no second
+  logger is loaded (RQ6 and RQ7 fail with the old order: four modules loaded, not three). A host with only a
+  newer or older version is refused before the script starts, exit 1; 5.1's message names the module but no
+  version (`powershell-pitfalls.md`, the `RequiredVersion` entries). Decision: the OZO Lab plan
+  `~/Git/Orchestrator/claude/plans/ozo-lab-exact-module-versions-plan-1.md`.
 - **Shared functions (1.0.1, consolidation Phase 2, D31):** downloads go
   through `Save-OZODownload` (User-Agent `ozo-lab-implement-prerequisites/<ver>`,
   the class's `UserAgent` property; bump it with `.VERSION`); the desktop
@@ -80,22 +95,53 @@ They're in git history if needed.
   no fallthrough, `$PSBoundParameters` is empty in a mock body, and
   `OZOFiles\New-OZODirectoryWithSecurity` reaches the mock again (call
   depth overflow).
-- **Unit tests and the modules:** the suite loads the development OZO and
-  OZOFiles from the sibling clones (`Tests\Support\OZOTestModules.ps1`;
-  stops if missing or too old) and never the Gallery. Commands called
+- **Unit tests and the modules:** the suite loads the exact OZO, OZOLogger and
+  OZOFiles from their Git tags (`Tests\Support\OZOTestModules.ps1`; see
+  "Environment and commands") and never a working tree, an installed copy or
+  the Gallery. This replaces rule 4 of `automated-testing.md` here (read the
+  version from the dependency's manifest): the script now pins exact versions,
+  so the tests state them. Commands called
   *inside* a module function (`Get-CimInstance`, `Invoke-CimMethod`,
   `Get-AuthenticodeSignature`) are mocked with `-ModuleName OZO`, and
   `Should -Invoke` needs the same. The signature mock returns a real
   in-memory certificate (`Get-OZOTestCertificate`), because
-  `Test-OZOMicrosoftSignature` reads the encoded names. `Requires.Tests.ps1`
-  runs a stubbed copy of the script in a 5.1 and a 7 `-File` child for the
-  `#Requires` versions and the exit codes 0, 1 and 3010.
-  RQ1 reads the expected OZO and OZOFiles versions from the development
-  manifests and the minimums from the script's own `#Requires`, so it needs
-  no edit when either module is released; only a change to the script's
-  `#Requires` changes what the RQ4 refusal tests expect (Pshelly, 2026-12-22;
-  the exact pins `OZO 1\.10\.0` and `OZOFiles 1\.3\.0` broke when OZO 1.11.0
-  and OZOFiles 1.4.0 were released).
+  `Test-OZOMicrosoftSignature` reads the encoded names.
+- **`Requires.Tests.ps1`** runs a stubbed copy of the script in a 5.1 and a 7
+  `-File` child. RQ1 to RQ3 and RQ5: the exact modules load from the tests'
+  folders and the exit codes 0, 3010 and 1 survive (real OZO and OZOFiles, a
+  fake OZOLogger 1.2.2 that prints, so no event is written). RQ6: fakes one
+  version newer, first in the module path, aren't loaded. RQ7: a five-line
+  script with the script's own first two lines and the three real modules
+  keeps exit codes 1 and 3010. RQ4: nine refusals per edition (only newer,
+  only older, absent, for each module). **Verified** 2026-12-26: against
+  1.0.4's `#Requires` line, RQ6 and RQ7 fail on both editions and all nine
+  RQ4 cases fail on 7 (15 failures; e.g. "only the newer 1.11.1": the script
+  ran). With the exact versions in the old order, RQ6 and RQ7 fail
+  ("Expected 3, but got 4").
+- **Two skip rules in `Requires.Tests.ps1`, both asked of the child, never
+  guessed** (`Get-ChildModuleView`): an RQ4 case skips only when exactly the
+  pinned version of that module is installed where the child finds it (any
+  other installed version is refused too, so the test runs); the other tests
+  skip only when an exact copy sits in a folder the child searches *before*
+  the tests' folders, because it would be loaded instead. A 5.1 child puts
+  Program Files after the given folders, so there the second rule never
+  fires and the first one does on any host with the pins installed for all
+  users. A 7 child puts its user and Program Files folders first.
+  The 5.1 refusal assertions (RQ4) skip in the documented runs on this host,
+  and have run and passed from 32-bit Windows PowerShell 5.1, with the real
+  module names and the script's own line 2 ("Environment and commands" has
+  the command; the message wraps at the console width, so the test matches
+  it with white space flattened). **Verified** 2026-12-26 (Contesta, then
+  Pshelly).
+  Both rules' helpers (`Test-OwnFolder`, `Get-ExactCopyElsewhere`,
+  `Get-ExactCopyAhead`) take a view object, and the second `Describe` in
+  `Requires.Tests.ps1` tests them with made-up views (34 tests, no child
+  process): a skip happens only for exactly the pinned version, of that
+  module, outside the TestDrive and the extracted-tags folder, and for the
+  second rule only in a folder searched before the tests' own; no own
+  folder in the child's path throws. **Verified** 2026-12-26 (Pshelly): ten
+  mutants of the helpers, Contesta's IP105-T2 among them, each fail 1 to 10
+  of those tests; before, T2 stayed green.
 - **Release pin:** `-LabReleaseCommit` defaults to the OZO-Lab v2.1.0 tag's
   full commit SHA, `5cdc0b7cb2ac81e01b386aa09974b8e19b5c6605` (pinned
   2026-12-19 for 1.0.2; v2.0.0's `fa926cf` from 2026-12-13 to 1.0.1;

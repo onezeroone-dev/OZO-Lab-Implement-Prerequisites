@@ -2,9 +2,9 @@
     .SYNOPSIS
     Runs the OZO-Lab-Implement-Prerequisites unit tests.
     .DESCRIPTION
-    Imports Pester 5.5 or later explicitly, because Windows PowerShell 5.1 ships with Pester 3.4, then runs every test in the Tests\Unit folder. The unit tests mock Hyper-V, the network commands, the downloads and OZOLogger, and use the development OZO and OZOFiles modules cloned beside this repository, so they need no elevation, never use the PowerShell Gallery and never change the host; they must not be run in an elevated session. The opt-in tests in Tests\Live are not run. Run the script in both PowerShell 7 and Windows PowerShell 5.1.
+    Imports Pester 5.5 or later explicitly, because Windows PowerShell 5.1 ships with Pester 3.4, then runs every test in the Tests\Unit folder. The unit tests mock Hyper-V, the network commands, the downloads and OZOLogger, and take the exact OZO, OZOLogger and OZOFiles versions the script requires from the Git tags of the module repositories cloned beside this repository (so they need Git, and those tags), so they need no elevation, never use the PowerShell Gallery or an installed copy and never change the host; they must not be run in an elevated session. The opt-in tests in Tests\Live are not run. Run the script in both PowerShell 7 and Windows PowerShell 5.1.
 
-    The script exits with 0 only when the whole run passed. Otherwise it exits with the number of failed tests, containers and blocks (at least 1), so a test file that fails to load also fails the run. It writes a warning naming each skipped test, with the reason given to Set-ItResult -Skipped -Because, if any; skipped tests don't change the exit code. It refuses to run in an elevated session, exiting with 1, so that a mock that fails to load can never change the host.
+    The script exits with 0 only when the whole run passed. Otherwise it exits with 1, whatever the number of failures, so a test file that fails to load also fails the run, and it writes one line with the numbers of failed tests, test files and setup blocks, "Failed: 3 test(s), 0 test file(s), 0 setup block(s)". (Before OZO-Lab-Implement-Prerequisites 1.0.5 it exited with the sum of those numbers; a shell that keeps only the low eight bits of an exit code, such as Git Bash, read 256 failures as 0.) It writes a warning naming each skipped test, with the reason given to Set-ItResult -Skipped -Because, if any, and then one line with the number of skipped tests, "Skipped tests: 6"; skipped tests don't change the exit code. It refuses to run in an elevated session, exiting with 1, so that a mock that fails to load can never change the host.
     .PARAMETER Output
     Specifies the Pester output verbosity: None, Normal, Detailed or Diagnostic. The default is Normal.
     .EXAMPLE
@@ -38,8 +38,10 @@ $Configuration.Run.PassThru = $true
 $Configuration.Output.Verbosity = $Output
 # Run the tests
 $Result = Invoke-Pester -Configuration $Configuration
+# Get the skipped tests
+$SkippedTests = @($Result.Skipped | Where-Object { $null -ne $_ })
 # Iterate over the skipped tests; warn about each one, so a skip is never silent, without changing the exit code
-ForEach ($Test in @($Result.Skipped | Where-Object { $null -ne $_ })) {
+ForEach ($Test in $SkippedTests) {
     # Get the reason that Set-ItResult -Skipped -Because recorded; a test skipped with -Skip, or without -Because, records none
     $Reason = (@($Test.ErrorRecord | Where-Object { $null -ne $_ } | ForEach-Object { $_.Exception.Message -replace '^is skipped(, because |$)', '' } | Where-Object { [String]::IsNullOrWhiteSpace($_) -eq $false }) -join "; ")
     # Determine if no reason was recorded
@@ -50,12 +52,16 @@ ForEach ($Test in @($Result.Skipped | Where-Object { $null -ne $_ })) {
     # Warn, naming the test and the reason
     Write-Warning -Message ("Skipped: " + $Test.ExpandedPath + " (" + $Reason + ")")
 }
+# Report the number of skipped tests in every run, even when it is 0, so a record of the run can state it and a run that skips more than the last one shows
+Write-Information -MessageData ("Skipped tests: " + $SkippedTests.Count) -InformationAction Continue
 # Report the PowerShell and Pester versions in the verbose stream
 Write-Verbose -Message ("PowerShell " + $PSVersionTable.PSVersion + ", Pester " + (Get-Module -Name Pester).Version)
 # Determine if the run did not pass; a container that fails to load or a failed BeforeAll leaves its tests uncounted, so FailedCount alone can be 0
 If ($Result.Result -ne "Passed") {
-    # Run did not pass; exit with the number of failed tests, containers and blocks, and at least 1
-    exit ([Math]::Max(1, ($Result.FailedCount + $Result.FailedContainersCount + $Result.FailedBlocksCount)))
+    # Run did not pass; report the numbers of failures, which the exit code no longer carries and -Output None hides
+    Write-Information -MessageData ("Failed: " + $Result.FailedCount + " test(s), " + $Result.FailedContainersCount + " test file(s), " + $Result.FailedBlocksCount + " setup block(s)") -InformationAction Continue
+    # Exit with 1, never with the number of failures, because a shell that keeps only the low eight bits of an exit code would read 256 failures as 0
+    exit 1
 }
 # Run passed; exit with 0, so the caller sees success
 exit 0

@@ -234,3 +234,39 @@ supersedes the old one, and note that in the old entry.
 - **Decision (Pshelly's fix, modelled on OZO-Lab-Create-VMs 1.0.2):** a `Try` around everything in `# MAIN` that can throw; the `Catch` writes the results of any steps that ran (the host may already have changed), sets `$global:LASTEXITCODE = 1` and ends with `$PSCmdlet.ThrowTerminatingError($_)`. The success path (results, then `exit $Runner.ExitCode`: 0, 3010 or 1) is unchanged.
 - **Edge case (the human chose exit 1, 2026-12-19):** if every step finishes and only the final "Process complete." log write throws, 1.0.2 exited with the code from the results (3010 if a restart was needed, only because the bug let the run carry on); 1.0.3 exits 1. Reason: a failing logger is a real fault (the run's log is incomplete), and one rule is simpler to rely on than a special case. Cost: a caller waiting for 3010 sees 1 in that case; a rerun reports the restart.
 - **Revisit:** if a caller is found to depend on 3010 surviving a logger failure.
+
+## D34: The member threat model, agreed; exact module versions decided (2026-12-26, the human)
+
+- **Decision:** [THREAT-MODEL.md](THREAT-MODEL.md) is agreed; tier **Published**. Drafted by PaulBlart with the code open (1.0.4); the consultant checked its claims against the code; the human decided each choice.
+- **Rule for old accepted findings (all four OZO Lab repos):** one whose attacker is out of scope since 2026-12-26 stays an accepted-risk row only if the record already has its own reopening condition; otherwise it is under "Noted, no change". Rows kept: D16, D22, D28 (condition from D31). Moved to "Noted": the `SaveOperatorCopy` race (D21 F1, D26), hard links in `Builds` (D21 F2), child owners (D12 note), the moved-in ISO (D27).
+- **D27 is out of scope:** the file is writable by others only because an administrator moved it in, where the README says to copy.
+- **Exact module versions (the human):** every OZO Lab script requires its modules by exact version. This restores the OZO Lab overview's "Pins are exact, including dependencies" (2026-12-07/08). **Not built.** Costs named to the human: operators with only a newer module version are refused at start (a break for existing callers), a script release for each module release, new README install commands. Pshelly's opinion comes before the design.
+- **A diff-scoped security review is queued** (the human): 1.0.1 to 1.0.4, plus `-LabReleaseUri`, which reaches `Invoke-RestMethod` (`ozo-lab-implement-prerequisites.ps1:1048`) with no https check though D21 F5 says an http URI is refused (read, not run).
+- **Why:** `~/Git/Orchestrator/claude/knowledge/security-reviews.md`; choices and reasons in `~/Git/Orchestrator/claude/reviews/2026-12-26-paulblart-ozo-lab-implement-prerequisites-member-model.md`.
+- **Revisit if:** the shared model's scope changes.
+
+## D35: Exact module versions, built (2026-12-26, the human; plan `ozo-lab-exact-module-versions-plan-1.md`)
+
+- **Decided by the human:** the script requires OZO 1.11.0, OZOLogger 1.2.1 and OZOFiles 1.4.0 by `RequiredVersion` (the latest published on 2026-12-26). The break is accepted: without the exact versions the script is refused at start, exit 1. A pin moves later only when the script needs a newer module. Patch release (1.0.5). The README names no module version and relies on `Install-Script`, which installs the exact versions beside others (Verified on the lab client and against the real Gallery: `~/Git/Orchestrator/claude/global-projects/ozo-lab/EXACT-MODULE-VERSIONS-INSTALL-TEST.md`). Tests take the modules from the module repos' Git tags.
+- **OZOLogger is listed ahead of OZOFiles** so OZOFiles' own minimum is met by the exact logger and one logger loads (Pshelly's design; mutants prove the order is tested).
+- **Independent, for review:** `.NOTES` names the exact versions (the script changes with every pin anyway, and `Get-Help` is the only place a 5.1 operator can read the version the refusal leaves out; alternative: version-free like the README). The README troubleshooting entry gives `Install-Script -Name <script> -Force` only; PSResourceGet's `Install-PSResource -Reinstall` and `Update-Script` are not mentioned (alternative: add a sentence; parked in STATUS). The lead-in before the shared requirements sentences differs slightly between the three READMEs.
+- D34's "not built" is now built on `development`.
+- **Superseded in part by D36:** the OZOLogger pin is 1.2.2, not 1.2.1. The rest stands.
+- **Answered since (the human, plan decision 10, 2026-12-26):** the README troubleshooting entry now has one PSResourceGet sentence (`Install-PSResource -Name <script> -Reinstall`); `Update-Script` stays unmentioned.
+
+## D36: The OZOLogger pin is 1.2.2, not 1.2.1 (2026-12-26, the human; plan decision 8)
+
+- **Decided by the human:** OZOLogger 1.2.2 (GPL-3.0-only) was released first, and the script requires it exactly. This replaces the OZOLogger half of D35. OZO 1.11.0 and OZOFiles 1.4.0 stay, and the script is still 1.0.5, not yet released.
+- **Why:** the pinned logger is then GPL-3.0-only like the script, and it carries the truncation fix.
+- **Cost:** one more release before the three script releases.
+- **Not repeated:** the lab-VM install test. Only a version value changes; the clean-VM `Install-Script` from the real Gallery after the release covers the new value.
+- **Built (Pshelly):** line 2 of the script, `.NOTES`, the unreleased 1.0.5 CHANGELOG row, and the tests, which take OZOLogger from the tag `v1.2.2`. The tests' other-version fakes moved with the pin: newer 1.2.3, older 1.2.1 (a real version, and one 1.0.4 accepted). No other script logic changed.
+
+## D37: The test runner exits 1 on any failure, not the failure count (2026-12-26, the human)
+
+- **Decided by the human:** `Tests/Invoke-UnitTests.ps1` exits 1 when the run didn't pass, whatever the number of failures, and 0 when it passed, as before. Fixed now, so the three OZO Lab script repos' runners behave alike in this release (OZO-Lab-Customize-ISOs and OZO-Lab-Create-VMs changed the same day).
+- **Why:** it exited with the number of failed tests, test files and setup blocks. Git Bash, which is how agents start the 5.1 run, keeps an exit code modulo 256, so 256 failures read as 0, a pass (`~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, "failure count").
+- **Kept:** a test file that fails to load, or a failed `BeforeAll`, still fails the run; the parameters; exit 1 in an elevated session.
+- **Added by Pshelly, for review:** the runner now writes the numbers the exit code used to carry, `Failed: <n> test(s), <n> test file(s), <n> setup block(s)`, on a failed run only, and `Skipped tests: <n>` in every run (the line OZO-Lab-Customize-ISOs has). No `-Path` or `-ExpectedSkipped`: neither was asked for here.
+- **Scope:** developer tooling. `Tests/` is `export-ignore` and isn't in the Gallery package, so there is no CHANGELOG row (the two sibling repos have none either).
+- **Tests:** `Tests/Unit/Runner.Tests.ps1`.
