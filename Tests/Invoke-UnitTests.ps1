@@ -7,6 +7,8 @@
     The script exits with 0 only when the whole run passed. Otherwise it exits with 1, whatever the number of failures, so a test file that fails to load also fails the run, and it writes one line with the numbers of failed tests, test files and setup blocks, "Failed: 3 test(s), 0 test file(s), 0 setup block(s)". (Before OZO-Lab-Implement-Prerequisites 1.0.5 it exited with the sum of those numbers; a shell that keeps only the low eight bits of an exit code, such as Git Bash, read 256 failures as 0.) It writes a warning naming each skipped test, with the reason given to Set-ItResult -Skipped -Because, if any, and then one line with the number of skipped tests, "Skipped tests: 6"; skipped tests don't change the exit code. It refuses to run in an elevated session, exiting with 1, so that a mock that fails to load can never change the host.
     .PARAMETER Output
     Specifies the Pester output verbosity: None, Normal, Detailed or Diagnostic. The default is Normal.
+    .PARAMETER Path
+    Specifies the test file or folder to run. The default is the Tests\Unit folder beside this script. Use it to run one file, such as Tests\Unit\Requires.Tests.ps1 from 32-bit Windows PowerShell 5.1. A path that holds no test file fails the run.
     .EXAMPLE
     pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
     Runs the unit tests in PowerShell 7.
@@ -16,12 +18,16 @@
     .EXAMPLE
     pwsh -NoProfile -NonInteractive -File .\Tests\Invoke-UnitTests.ps1
     Runs the unit tests in PowerShell 7 without prompts, so a prompt that gets past the test doubles fails the run instead of waiting for an answer.
+    .EXAMPLE
+    C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1 -Path .\Tests\Unit\Requires.Tests.ps1
+    Runs one test file in 32-bit Windows PowerShell 5.1.
 #>
 
 # Parameters
 [CmdletBinding()]
 Param (
-    [Parameter(Mandatory = $false)][ValidateSet("None", "Normal", "Detailed", "Diagnostic")][String]$Output = "Normal"
+    [Parameter(Mandatory = $false)][ValidateSet("None", "Normal", "Detailed", "Diagnostic")][String]$Output = "Normal",
+    [Parameter(Mandatory = $false)][String]$Path = ""
 )
 # Determine if the session is elevated
 If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -eq $true) {
@@ -31,9 +37,14 @@ If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Se
 }
 # Import Pester 5.5 or later; Windows PowerShell 5.1 ships with Pester 3.4
 Import-Module -Name Pester -MinimumVersion 5.5.0 -ErrorAction Stop
+# Determine if no test file or folder was given; the default is set here, because Windows PowerShell 5.1 leaves $PSScriptRoot empty in a parameter's default value under -File
+If ([String]::IsNullOrEmpty($Path) -eq $true) {
+    # None given; run every test in the Unit folder beside this script
+    $Path = Join-Path -Path $PSScriptRoot -ChildPath "Unit"
+}
 # Configure Pester to run the unit tests
 $Configuration = New-PesterConfiguration
-$Configuration.Run.Path = (Join-Path -Path $PSScriptRoot -ChildPath "Unit")
+$Configuration.Run.Path = $Path
 $Configuration.Run.PassThru = $true
 $Configuration.Output.Verbosity = $Output
 # Run the tests

@@ -2,10 +2,11 @@
 
 ## 2026-12-26, fourth session (v1.0.5 released)
 
-Agents: the consultant.
+Agents: the consultant, Pshelly (post-release test fixes).
 - `merge-release` on the human's go: PR #6 squash-merged (merge `03332d2`), release v1.0.5 (https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.5), the tag fetched and equal to the merge commit, `development` rebuilt from `main`. Pre-merge checks: repo settings on, Gallery description under 4000 characters, README credit and copyright line current. Contesta's test findings stay for Pshelly after the release (the human's decision).
 - The human published v1.0.5 to the PowerShell Gallery the same day. The consultant's nupkg check passed (Windows PowerShell 5.1, unelevated, the package downloaded from `api/v2/package`): id and version; dependencies OZO `[1.11.0]`, OZOLogger `[1.2.2]`, OZOFiles `[1.4.0]`, equal to the tag's `#Requires` line; signature Valid, the Sectigo certificate, timestamped; the script before its signature block byte-identical to `git archive` of `v1.0.5`.
-- Not yet: the clean-VM install from the real Gallery.
+- **Install test from the real Gallery: passed** (the consultant; the OZO AD Lab Windows 11 client, Windows PowerShell 5.1.26100.10248, PowerShellGet 1.0.0.1, which had only OZO 1.10.0 and OZOLogger 1.2.1). `Install-Script -Name ozo-lab-implement-prerequisites -Force` installed 1.0.5 (signature Valid) and OZO 1.11.0, OZOLogger 1.2.2 and OZOFiles 1.4.0 beside the older versions; `-Customization -WhatIf` then got past `#Requires` and exited 1 on the script's own check ("Run this script in a user-interactive session": PowerShell Direct isn't one). With the three pinned versions deleted the script was refused by `#Requires`, exit 1; `Install-PSResource -Name ozo-lab-implement-prerequisites -Reinstall` (PSResourceGet 1.3.1 on 5.1) exited 0 and brought the modules back, and the script ran as before. So the README's PSResourceGet sentence holds on Windows PowerShell 5.1. Not run: PowerShell 7 on this pass (step 3's local-repository test covered it).
+- Pshelly (post-release, tests only): the runner's `-Path`, six new runner tests, the 32-bit command through the runner; cause of the 17 failures from 32-bit 5.1 found (no LocalAccounts module there; an open question for the human in STATUS.md). Her runs: 573 passed, 6 skipped on 7 and 64-bit 5.1; 196 from 32-bit; PSSA 0. Mutants OLD, M1 to M5 (STATUS.md). A usage limit stopped her once; resumed, tree checked. **Contesta's official run on this state is still owed.**
 
 ## 2026-12-26, third session (OZOLogger pin 1.2.2; runner exits 1; Contesta's official run)
 
