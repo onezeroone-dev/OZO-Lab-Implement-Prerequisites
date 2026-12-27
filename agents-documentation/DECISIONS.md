@@ -267,6 +267,13 @@ supersedes the old one, and note that in the old entry.
 - **Decided by the human:** `Tests/Invoke-UnitTests.ps1` exits 1 when the run didn't pass, whatever the number of failures, and 0 when it passed, as before. Fixed now, so the three OZO Lab script repos' runners behave alike in this release (OZO-Lab-Customize-ISOs and OZO-Lab-Create-VMs changed the same day).
 - **Why:** it exited with the number of failed tests, test files and setup blocks. Git Bash, which is how agents start the 5.1 run, keeps an exit code modulo 256, so 256 failures read as 0, a pass (`~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`, "failure count").
 - **Kept:** a test file that fails to load, or a failed `BeforeAll`, still fails the run; the parameters; exit 1 in an elevated session.
-- **Added by Pshelly, for review:** the runner now writes the numbers the exit code used to carry, `Failed: <n> test(s), <n> test file(s), <n> setup block(s)`, on a failed run only, and `Skipped tests: <n>` in every run (the line OZO-Lab-Customize-ISOs has). No `-Path` or `-ExpectedSkipped`: neither was asked for here.
+- **Added by Pshelly, for review:** the runner now writes the numbers the exit code used to carry, `Failed: <n> test(s), <n> test file(s), <n> setup block(s)`, on a failed run only, and `Skipped tests: <n>` in every run (the line OZO-Lab-Customize-ISOs has). No `-Path` or `-ExpectedSkipped` at the time: neither was asked for here. **Updated 2026-12-26, after the release of 1.0.5:** the runner now has `-Path` (Contesta's finding; KNOWLEDGE.md, "Environment and commands"); still no `-ExpectedSkipped`.
 - **Scope:** developer tooling. `Tests/` is `export-ignore` and isn't in the Gallery package, so there is no CHANGELOG row (the two sibling repos have none either).
 - **Tests:** `Tests/Unit/Runner.Tests.ps1`.
+
+## D38: Refuse 32-bit Windows PowerShell (2026-12-26, the human; not built)
+
+- **Decided by the human:** started from 32-bit Windows PowerShell on 64-bit Windows, the script stops at its first check, before anything changes, with a plain message to run it in 64-bit PowerShell, and exits 1. It ships with the next release that changes behaviour, together with the https check on `-LabReleaseUri`.
+- **Why:** 32-bit Windows PowerShell 5.1 has no `Microsoft.PowerShell.LocalAccounts` module (**Verified** 2026-12-26), so `-Member` fails with "Unable to find the account", the wrong reason. The LocalGroup step uses `Get-LocalGroup` too, so a run without `-Member` would fail there, after the Feature step may already have turned Hyper-V on (**Inferred**, read from the code, not run).
+- **Backwards compatibility:** a 32-bit run that turns the group step off might work today and would be refused. The human accepted that.
+- **Not chosen:** a relaunch in 64-bit PowerShell (many parameters to pass on safely while elevated, for a rare case); accepting the wrong message as a known limitation.

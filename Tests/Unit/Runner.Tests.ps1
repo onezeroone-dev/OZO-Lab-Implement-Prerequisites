@@ -1,7 +1,8 @@
-# Tests of the unit-test runner itself, Tests\Invoke-UnitTests.ps1: its exit code (0 or 1, never the number of failures), the lines that state the numbers of failures and skipped tests, and -Path; each test runs a copy of the runner, with a small Unit folder of its own, as a -File child (1.0.5)
+# Tests of the unit-test runner itself, Tests\Invoke-UnitTests.ps1: its exit code (0 or 1, never the number of failures), the lines that state the numbers of failures and skipped tests, and -Path; each test runs a copy of the runner, with a small Unit folder of its own, as a -File child
 BeforeAll {
-    # Refuse to run elevated, as the runner does
+    # Determine if the session is elevated
     If ((New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -eq $true) {
+        # Session is elevated; refuse to run, as the runner does
         throw "Run the unit tests in a session that isn't elevated."
     }
     $script:RunnerPath = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\Invoke-UnitTests.ps1")).ProviderPath
@@ -11,21 +12,29 @@ BeforeAll {
     # Copy the runner beside a Unit folder that holds only the given test file, run it as a -File child and return its output, without colour codes, and its exit code, read in PowerShell, which keeps all 32 bits of it; -OtherFiles writes more files, named by their paths below the copy's Tests folder, and -PathBelowTests passes one such path to the runner as -Path
     Function Invoke-RunnerCopy {
         Param ([String]$Case, [String]$TestFileText, [String[]]$Arguments = @(), [Hashtable]$OtherFiles = @{}, [String]$PathBelowTests = "")
+        # Create the copy's Tests folder, with its Unit folder, and copy the runner into it
         $Tests = Join-Path -Path $TestDrive -ChildPath ("OZO.Test.Runner." + $Case + "\Tests")
         $null = New-Item -ItemType Directory -Path (Join-Path -Path $Tests -ChildPath "Unit") -Force
         Copy-Item -LiteralPath $script:RunnerPath -Destination $Tests
+        # Write the test file that the runner runs by default
         [System.IO.File]::WriteAllText((Join-Path -Path $Tests -ChildPath "Unit\Case.Tests.ps1"), $TestFileText, [System.Text.Encoding]::ASCII)
+        # Iterate over the other files; write each one below the copy's Tests folder
         ForEach ($Name in $OtherFiles.Keys) {
             $null = New-Item -ItemType Directory -Path (Split-Path -Path (Join-Path -Path $Tests -ChildPath $Name) -Parent) -Force
             [System.IO.File]::WriteAllText((Join-Path -Path $Tests -ChildPath $Name), $OtherFiles[$Name], [System.Text.Encoding]::ASCII)
         }
+        # Determine if a path was given for -Path
         If ($PathBelowTests -ne "") {
+            # Path given; pass it to the runner
             $Arguments = @($Arguments) + @("-Path", (Join-Path -Path $Tests -ChildPath $PathBelowTests))
         }
+        # Set an exit code the runner never gives, so a child that doesn't start can't pass for one that did
         $global:LASTEXITCODE = -999
-        # Standard error is merged so a failure shows in the output; a 5.1 child's stderr can become an ErrorRecord, so keep the preference at Continue
+        # Standard error is merged below, so a failure shows in the output; Windows PowerShell 5.1 turns it into ErrorRecords, so set the preference to Continue, or the first one could stop the test
         $ErrorActionPreference = "Continue"
+        # Run the copy; remove the colour codes from its output
         $Lines = @(& $script:Exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path -Path $Tests -ChildPath "Invoke-UnitTests.ps1") @Arguments 2>&1 | ForEach-Object { ([String]$_) -replace '\x1b\[[0-9;]*m', '' })
+        # Return
         return [PSCustomObject]@{ Out = ($Lines -join "`n"); Code = $LASTEXITCODE }
     }
 }
@@ -35,7 +44,7 @@ Describe "Invoke-UnitTests.ps1 exit code and counts (1.0.5)" {
         @{ Failures = 3 }
         @{ Failures = 256 }
     ) {
-        # 256 is the number a shell that keeps only the low eight bits of an exit code read as 0, when the runner exited with the number
+        # The runner once exited with the number of failures; a shell that keeps only the low eight bits of an exit code read 256 as 0
         $Run = Invoke-RunnerCopy -Case ("Fail" + $Failures) -TestFileText ('Describe "OZO.Test.Runner" { It "fails <_>" -ForEach @(1..' + $Failures + ') { $_ | Should -Be 0 }; It "passes" { 1 | Should -Be 1 } }')
         # The child really ran the tests and counted the failures; it didn't stop for another reason, which would also exit 1
         $Run.Out | Should -Match ("Tests Passed: 1, Failed: " + $Failures + ", Skipped: 0,")
@@ -106,8 +115,8 @@ Describe "Invoke-UnitTests.ps1 -Path" {
         $Run.Out | Should -Match "Tests Passed: 2, Failed: 0, Skipped: 0,"
         $Run.Code | Should -Be 0
     }
-    It "exits 1, not the number of failures, states the numbers of failures and skipped tests, when 256 tests fail in the file given and the Unit folder passes" {
-        # The run that Pester's own Run.Exit ended with 256, which a shell that keeps only the low eight bits of an exit code read as 0
+    It "exits 1, not the number of failures, and states the numbers of failed and skipped tests, when 256 tests fail in the file given, though the Unit folder passes" {
+        # Pester's own Run.Exit would end this run with 256, which a shell that keeps only the low eight bits of an exit code reads as 0
         $Run = Invoke-RunnerCopy -Case "PathFail256" -TestFileText $script:Passing -OtherFiles @{ "Other\Only.Tests.ps1" = $script:Failing256 } -PathBelowTests "Other\Only.Tests.ps1"
         $Run.Out | Should -Match "Tests Passed: 0, Failed: 256, Skipped: 1,"
         $Run.Out | Should -Match "(?m)^Failed: 256 test\(s\), 0 test file\(s\), 0 setup block\(s\)\s*$"
@@ -119,7 +128,7 @@ Describe "Invoke-UnitTests.ps1 -Path" {
         @{ What = "is a folder with no test file"; Below = "Other\Empty" }
     ) {
         $Run = Invoke-RunnerCopy -Case ("PathNone" + $Below.Length) -TestFileText $script:Passing -OtherFiles @{ "Other\Empty\Notes.txt" = "OZO.Test.Runner" } -PathBelowTests $Below
-        # Pester itself says why; the runner never ran the Unit folder instead
+        # Pester itself says why; the runner doesn't fall back to the Unit folder
         ($Run.Out -replace "\s+", " ") | Should -Match "No test files were found"
         $Run.Out | Should -Not -Match "Tests Passed:"
         $Run.Code | Should -Be 1

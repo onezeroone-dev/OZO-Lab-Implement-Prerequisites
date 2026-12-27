@@ -1,5 +1,13 @@
 # Session log
 
+## 2026-12-26, fifth session (post-release test fixes audited; 32-bit decided)
+
+Agents: the consultant, Contesta (official run and audit), Commela (wording).
+- Contesta, at `922994f`: green and sound. 573 passed, 6 skipped, exit 0 on 7 and 64-bit 5.1; 196 (67 + 116 + 13), 0 skipped from 32-bit 5.1; PSSA 0; 256 failures through `-Path` from 32-bit 5.1 read as `$?` 1 in Git Bash. Pshelly's mutants OLD and M1 to M5 all killed; of her own eight (IP105C-C1 to C8) six killed: C1 (`-Path` and the Unit folder both run), C2 (falls back to the Unit folder), C5 (a file widened to its folder), C6 (exits with the failure count), C7 (bare `-Skip` not counted), C8 (only the first skip counted); two survived: C3 (default folder `Tests`), C4 (a relative `-Path` taken from the runner's folder). Four low findings (STATUS.md).
+- Commela: one must fix (D37 said the runner has no `-Path`), seven should fix, nine nits; all applied by the consultant after Contesta's run: comments, help, README, one test name.
+- The human: refuse 32-bit Windows PowerShell with a plain message (D38).
+- The script is unchanged from `v1.0.5`.
+
 ## 2026-12-26, fourth session (v1.0.5 released)
 
 Agents: the consultant, Pshelly (post-release test fixes).
