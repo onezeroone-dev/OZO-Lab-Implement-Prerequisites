@@ -12,8 +12,9 @@ agent, but they're readable by the operator. They're maintained by the
 2. [PLAN.md](PLAN.md): goals and milestones, done and pending.
 3. [KNOWLEDGE.md](KNOWLEDGE.md): facts, commands, pitfalls and expertise.
 4. [DECISIONS.md](DECISIONS.md): why things are the way they are.
-5. [SOURCES.md](SOURCES.md): research references.
-6. [LOG.md](LOG.md): session history, if you need more context.
+5. [THREAT-MODEL.md](THREAT-MODEL.md): what is in and out of scope for security, and the accepted risks. Read it before a security review or a change to `SECURITY.md`.
+6. [SOURCES.md](SOURCES.md): research references.
+7. [LOG.md](LOG.md): session history, if you need more context.
 
 Approved plans are kept in [plans/](plans/), named
 `<project>-<subject>-plan-<variant>.md`.

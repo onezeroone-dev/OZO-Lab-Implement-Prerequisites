@@ -53,10 +53,7 @@ None.
 - **Open, Low (PaulBlart L1, review of 1.0.1 to 1.0.5):** `-LabReleaseUri` isn't checked for https (the script's `Invoke-RestMethod` call for the release's details), though D21 F5 and the CHANGELOG's 1.0.0 rows say every download is. Recorded in THREAT-MODEL.md, "Noted, no change". His recommendation, taken: add the check at the next behaviour-changing release, with Pshelly's opinion first, and say it in that release's CHANGELOG row; a DECISIONS entry correcting D21 F5 is still owed. Report: `~/Git/Orchestrator/claude/reviews/2026-12-26-paulblart-ozo-lab-implement-prerequisites-1.0.1-to-1.0.5.md`.
 
 
-**From the threat model session of 2026-12-26** (documentation only; these come before the numbered steps below):
-
-- **Commela:** match `SECURITY.md` to the agreed [THREAT-MODEL.md](THREAT-MODEL.md) (agreed 2026-12-26). The points to check are in `~/Git/Orchestrator/claude/reviews/2026-12-26-paulblart-ozo-lab-implement-prerequisites-member-model.md`, "For Commela".
-- **Record slips to fix (documentation only):** the report's "The record against itself and the code" (D30 names the v2.0.0 pin; D20 and D22 say two `Builds` folders, the code gives four; D31 still reads "Open").
+**Done 2026-12-26 (documentation only):** `SECURITY.md` matched to the agreed [THREAT-MODEL.md](THREAT-MODEL.md); the record slips from the threat model session fixed with dated notes.
 
 1. **Optional later:** a `-Customization` run that downloads v2.1.1 by
    default (1.0.4 is released and verified on the Gallery, 2026-12-25).
