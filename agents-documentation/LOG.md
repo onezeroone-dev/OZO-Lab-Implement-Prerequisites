@@ -1,5 +1,11 @@
 # Session log
 
+## 2026-12-26, sixth session (`SECURITY.md` matched to the threat model)
+
+Agents: the consultant, Commela.
+- `SECURITY.md` gained "Attacks from accounts on the same computer" and the advice to copy, not move, files into the lab folder; D20, D22, D26, D30 and D31 got dated notes; private paths left the public threat model (the human).
+- Documentation only: no suite run.
+
 ## 2026-12-26, fifth session (post-release test fixes audited; 32-bit decided)
 
 Agents: the consultant, Contesta (official run and audit), Commela (wording).

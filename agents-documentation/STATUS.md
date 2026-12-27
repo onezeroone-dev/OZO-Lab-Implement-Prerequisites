@@ -1,6 +1,6 @@
 # Status
 
-Last handoff: 2026-12-26, fifth session (Contesta's official run of the post-release test fixes: green and sound; Commela's wording applied; 32-bit Windows PowerShell will be refused, D38, not built)
+Last handoff: 2026-12-26, sixth session (`SECURITY.md` matched to the agreed threat model; documentation only). Before it, fifth session (Contesta's official run of the post-release test fixes: green and sound; Commela's wording applied; 32-bit Windows PowerShell will be refused, D38, not built)
 
 **Released: v1.0.5** (2026-12-26, PR #6, merge `03332d2`,
 https://github.com/onezeroone-dev/OZO-Lab-Implement-Prerequisites/releases/tag/v1.0.5;
@@ -14,8 +14,8 @@ v2.1.1; that default download path is not yet run for real. Earlier releases:
 identical to `v1.0.5`): 573 passed, 6 skipped, exit 0 on 7 and 64-bit 5.1;
 196 passed, 0 skipped from 32-bit 5.1 (three files); PSSA 0. The six skips are
 the OZO and OZOFiles 5.1 refusal cases, because those exact versions are
-installed for all users on `ZA-XPS-8940`; once OZOLogger 1.2.2 is too, the
-count is 9. Report:
+installed for all users on `ZA-XPS-8940`. OZOLogger 1.2.2 is too since
+2026-12-26, so expect 9 at the next run (not run yet). Report:
 `~/Git/Orchestrator/claude/reviews/2026-12-26-contesta-ozo-lab-implement-prerequisites-post-1.0.5-test-fixes.md`.
 After her run the consultant applied Commela's wording (comments, help and one
 test name). The Live set has never run.
